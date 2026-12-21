@@ -49,8 +49,9 @@ with Client(session_store=store) as client:
     try:
         result = client.login("rider@example.com", "password-from-the-caller")
     except DeviceTrustError:
-        # Approve the device from the MyWhoosh email, then log in again.
-        result = client.login("rider@example.com", "password-from-the-caller")
+        raise SystemExit(
+            "Approve the device from the MyWhoosh email, then run this example again."
+        ) from None
     print(result.whoosh_id)
     client.logout()
 ```

@@ -77,16 +77,18 @@ class FileSessionStore:
 
     def load(self) -> Session | None:
         """Return the stored session, or None if none is stored."""
-        if not self._path.exists():
-            return None
-        if _POSIX:
-            mode = self._path.stat().st_mode
-            if mode & _GROUP_OR_OTHER:
-                raise SessionStoreError("session file permissions are wider than 0600")
         try:
+            if not self._path.exists():
+                return None
+            if _POSIX:
+                mode = self._path.stat().st_mode
+                if mode & _GROUP_OR_OTHER:
+                    raise SessionStoreError("session file permissions are wider than 0600")
             raw = self._path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise SessionStoreError("session file is not valid JSON") from exc
+        except OSError as exc:
+            raise SessionStoreError("session file could not be read") from exc
         return _session_from_json(raw)
 
     def save(self, session: Session) -> None:
@@ -99,11 +101,14 @@ class FileSessionStore:
         }
         encoded = json.dumps(payload, separators=(",", ":")) + "\n"
         parent = self._path.parent
-        created_parent = not parent.exists()
-        parent.mkdir(mode=_OWNER_ONLY_DIR, parents=True, exist_ok=True)
-        if created_parent and _POSIX:
-            parent.chmod(_OWNER_ONLY_DIR)
-        fd, tmp_name = tempfile.mkstemp(prefix=f".{self._path.name}.", dir=parent)
+        try:
+            created_parent = not parent.exists()
+            parent.mkdir(mode=_OWNER_ONLY_DIR, parents=True, exist_ok=True)
+            if created_parent and _POSIX:
+                parent.chmod(_OWNER_ONLY_DIR)
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{self._path.name}.", dir=parent)
+        except OSError as exc:
+            raise SessionStoreError("session file could not be written") from exc
         tmp_path = Path(tmp_name)
         try:
             with os.fdopen(fd, "wb") as handle:
@@ -113,6 +118,9 @@ class FileSessionStore:
             if _POSIX:
                 tmp_path.chmod(_OWNER_ONLY_FILE)
             tmp_path.replace(self._path)
+        except OSError as exc:
+            tmp_path.unlink(missing_ok=True)
+            raise SessionStoreError("session file could not be written") from exc
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise

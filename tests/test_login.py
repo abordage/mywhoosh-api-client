@@ -460,6 +460,7 @@ def test_stored_device_id_is_reused() -> None:
             "LoginType": 6,
             "Message": "Device trust verification required.",
         },
+        {"LoginType": 6, "Message": "Device trust verification required."},
     ],
 )
 def test_device_trust_response_raises_device_trust_error(payload: dict[str, object]) -> None:

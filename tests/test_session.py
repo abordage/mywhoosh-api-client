@@ -90,6 +90,22 @@ def test_load_rejects_a_damaged_or_old_file(tmp_path: Path, contents: str) -> No
     assert "stored-value" not in str(caught.value)
 
 
+def test_load_wraps_an_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "session"
+    store = FileSessionStore(path)
+    store.save(_session())
+
+    def fail_read(_self: Path, *_args: object, **_kwargs: object) -> str:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+    with pytest.raises(SessionStoreError, match="could not be read") as caught:
+        store.load()
+    assert str(path) not in str(caught.value)
+    assert DEVICE_ID not in str(caught.value)
+    assert ACCESS not in str(caught.value)
+
+
 def test_load_rejects_non_utf8(tmp_path: Path) -> None:
     path = tmp_path / "session"
     path.write_bytes(b"\x80abc")
@@ -141,8 +157,12 @@ def test_save_keeps_the_previous_session_when_replace_fails(
         raise OSError("replace failed")
 
     monkeypatch.setattr(Path, "replace", fail_replace)
-    with pytest.raises(OSError, match="replace failed"):
+    with pytest.raises(SessionStoreError, match="could not be written") as caught:
         store.save(_session(value=SECOND))
+    assert str(path) not in str(caught.value)
+    assert DEVICE_ID not in str(caught.value)
+    assert FIRST not in str(caught.value)
+    assert SECOND not in str(caught.value)
     loaded = store.load()
     assert loaded is not None
     assert loaded.access_token == FIRST

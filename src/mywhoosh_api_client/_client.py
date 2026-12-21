@@ -155,6 +155,8 @@ class Client:
             if _device_trust_required(payload):
                 raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
             raise AuthenticationError("login failed")
+        if not _has_access_token(payload) and _device_trust_required(payload):
+            raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
         try:
             parsed = _LoginResponse.model_validate(payload)
         except ValidationError as exc:
@@ -245,6 +247,11 @@ def _device_trust_required(payload: dict[str, object]) -> bool:
         return True
     message = payload.get("Message")
     return isinstance(message, str) and _DEVICE_TRUST in message.lower()
+
+
+def _has_access_token(payload: dict[str, object]) -> bool:
+    token = payload.get("AccessToken")
+    return isinstance(token, str) and token != ""
 
 
 def _json_object(content: bytes) -> dict[str, object]:
