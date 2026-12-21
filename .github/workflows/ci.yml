@@ -80,6 +80,15 @@ jobs:
       - run: uv build
       - run: uvx twine check --strict dist/*
       - run: uvx check-wheel-contents dist/*.whl
+      - name: Check sdist includes tests and wheel does not
+        run: |
+          tar -tzf dist/*.tar.gz > sdist-contents.txt
+          grep -q '/tests/[^/]*\.py$' sdist-contents.txt
+          grep -q '/CHANGELOG.md$' sdist-contents.txt
+          if unzip -Z1 dist/*.whl | grep -q '^tests/'; then
+            echo "wheel must not contain tests"
+            exit 1
+          fi
 
   lowest-direct:
     runs-on: ubuntu-24.04

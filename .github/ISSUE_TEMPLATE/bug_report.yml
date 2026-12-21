@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a problem with the client. Do not include account secrets.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste a password, token, email address, or raw server response.
+        Describe the call and what happened instead.
+  - type: input
+    id: package-version
+    attributes:
+      label: Package version
+      description: Find the version with `python -c "import mywhoosh_api_client as m; print(m.__version__)"`.
+      placeholder: "0.0.0"
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      placeholder: "3.13.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "macOS 26.2"
+    validations:
+      required: true
+  - type: textarea
+    id: call
+    attributes:
+      label: Call without credentials
+      description: Show the client call with secrets replaced by placeholders.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened and what you expected
+      description: Describe the result and the result you expected. Do not paste a raw server response.
+    validations:
+      required: true
+  - type: input
+    id: exception-type
+    attributes:
+      label: Exception type
+      placeholder: "AuthenticationError"
+    validations:
+      required: false
+  - type: textarea
+    id: exception-text
+    attributes:
+      label: Exception text
+      description: Paste the exception message only. Do not paste a traceback that includes a password or token.
+    validations:
+      required: false
+  - type: checkboxes
+    id: secrets-removed
+    attributes:
+      label: Secrets removed
+      options:
+        - label: I removed passwords, tokens, email addresses and raw responses
+          required: true

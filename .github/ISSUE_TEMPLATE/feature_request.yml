@@ -1,0 +1,18 @@
+name: Feature request
+description: Request a MyWhoosh account capability that this client does not provide yet.
+title: "feat: "
+body:
+  - type: textarea
+    id: missing
+    attributes:
+      label: Missing account capability
+      description: Name the MyWhoosh account action that is missing. Do not paste a raw server response.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: Intended use
+      description: Describe the call you want to make for your own account.
+    validations:
+      required: true

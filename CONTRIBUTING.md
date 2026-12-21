@@ -19,6 +19,8 @@ because the GitHub queue for macOS arm64 runners is long.
 
 - One topic per pull request, from a branch named after its type: `feat/login`,
   `fix/token-mode`, `ci/release`.
+- Fill the pull request description from the template. Do not delete a section
+  whose value is `None`.
 - `main` is merged by squash only. The squash commit title is the pull request
   title plus `(#N)`, and the squash commit body is empty. The description stays
   in the pull request. The title decides the release. CI checks the title.
