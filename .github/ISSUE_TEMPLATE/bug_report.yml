@@ -6,11 +6,12 @@ body:
     attributes:
       value: |
         Do not paste a password, token, email address, or raw server response.
-        Describe the call and the exception instead.
+        Describe the call and what happened instead.
   - type: input
     id: package-version
     attributes:
       label: Package version
+      description: Find the version with `python -c "import mywhoosh_api_client as m; print(m.__version__)"`.
       placeholder: "0.0.0"
     validations:
       required: true
@@ -36,20 +37,27 @@ body:
       render: python
     validations:
       required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened and what you expected
+      description: Describe the result and the result you expected. Do not paste a raw server response.
+    validations:
+      required: true
   - type: input
     id: exception-type
     attributes:
       label: Exception type
       placeholder: "AuthenticationError"
     validations:
-      required: true
+      required: false
   - type: textarea
     id: exception-text
     attributes:
       label: Exception text
       description: Paste the exception message only. Do not paste a traceback that includes a password or token.
     validations:
-      required: true
+      required: false
   - type: checkboxes
     id: secrets-removed
     attributes:

@@ -83,7 +83,7 @@ jobs:
       - name: Check sdist includes tests and wheel does not
         run: |
           tar -tzf dist/*.tar.gz > sdist-contents.txt
-          grep -q '/tests/test_login.py$' sdist-contents.txt
+          grep -q '/tests/[^/]*\.py$' sdist-contents.txt
           grep -q '/CHANGELOG.md$' sdist-contents.txt
           if unzip -Z1 dist/*.whl | grep -q '^tests/'; then
             echo "wheel must not contain tests"
