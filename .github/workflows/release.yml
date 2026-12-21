@@ -8,13 +8,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -83,6 +82,9 @@ jobs:
 
   tag:
     if: "github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare ')"
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

@@ -72,6 +72,11 @@ Approve workflows to run. After the squash merge, the same workflow tags
 publishes the draft. A later job builds that tag and, after approval,
 publishes it to PyPI. Do not edit the version or the changelog by hand.
 
+The `main` ruleset requires a pull request to be up to date before merge.
+If a release pull request is behind `main`, do not update it with Update
+branch. Close it, delete the `chore/release-X.Y.Z` branch, and start the
+Release workflow again.
+
 Write permission in GitHub Actions belongs only to the Release jobs that open
 the release pull request and that create the tag and the GitHub release.
 
