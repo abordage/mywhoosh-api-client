@@ -2,6 +2,7 @@ import json
 import logging
 import traceback
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx
 import pytest
@@ -10,17 +11,22 @@ from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
     Client,
+    DeviceTrustError,
+    FileSessionStore,
     LoginResult,
     ResponseError,
+    Session,
     SessionBusyError,
     TransportError,
 )
 from mywhoosh_api_client._client import LOGIN_PATH
+from mywhoosh_api_client._session import MemorySessionStore
 
 BASE_URL = "https://example.test"
 USERNAME = "rider@example.test"
 CALLER_VALUE = "secret-password"
 ACCESS = "secret-token"
+DEVICE_ID = "00000000-0000-0000-0000-0000000000aa"
 
 
 def _login_client(
@@ -28,6 +34,7 @@ def _login_client(
     *,
     platform: str | None = None,
     reauth_on_401: bool = False,
+    session_store: FileSessionStore | MemorySessionStore | None = None,
 ) -> tuple[Client, httpx.Client]:
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
     client = Client(
@@ -35,6 +42,7 @@ def _login_client(
         http_client=http_client,
         platform=platform,
         reauth_on_401=reauth_on_401,
+        session_store=session_store,
     )
     return client, http_client
 
@@ -79,6 +87,9 @@ def test_login_stores_token_and_omits_platform_by_default() -> None:
     assert "secret-refresh" not in repr(result)
     assert CALLER_VALUE not in repr(client)
     assert ACCESS not in repr(client)
+    device_id = body["DeviceId"]
+    assert isinstance(device_id, str)
+    assert device_id not in repr(client)
     client.close()
     http_client.close()
 
@@ -338,14 +349,171 @@ def test_non_utf8_login_response_raises_response_error() -> None:
 
 
 def test_login_logs_omit_password_and_token(caplog: pytest.LogCaptureFixture) -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
         return httpx.Response(200, json=_success_body())
 
     client, http_client = _login_client(handler)
     with caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"):
         client.login(USERNAME, CALLER_VALUE)
+    body = seen["body"]
+    assert isinstance(body, dict)
+    device_id = body["DeviceId"]
+    assert isinstance(device_id, str)
     assert CALLER_VALUE not in caplog.text
     assert ACCESS not in caplog.text
     assert USERNAME not in caplog.text
+    assert device_id not in caplog.text
+    client.close()
+    http_client.close()
+
+
+def test_login_saves_device_id_before_the_request() -> None:
+    store = MemorySessionStore()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        loaded = store.load()
+        assert loaded is not None
+        body = json.loads(request.content)
+        assert body["DeviceId"] == loaded.device_id
+        assert loaded.access_token is None
+        return httpx.Response(200, json=_success_body())
+
+    client, http_client = _login_client(handler, session_store=store)
+    client.login(USERNAME, CALLER_VALUE)
+    loaded = store.load()
+    assert loaded is not None
+    assert loaded.access_token == ACCESS
+    client.close()
+    http_client.close()
+
+
+def test_two_clients_share_one_file_device_id(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        device_id = body["DeviceId"]
+        assert isinstance(device_id, str)
+        seen.append(device_id)
+        return httpx.Response(200, json=_success_body())
+
+    first, first_http = _login_client(handler, session_store=store)
+    first.login(USERNAME, CALLER_VALUE)
+    first.close()
+    first_http.close()
+    second, second_http = _login_client(handler, session_store=store)
+    second.login(USERNAME, CALLER_VALUE)
+    second.close()
+    second_http.close()
+    assert len(seen) == 2
+    assert seen[0] == seen[1]
+
+
+def test_logout_keeps_the_device_id() -> None:
+    store = MemorySessionStore()
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_success_body())
+
+    client, http_client = _login_client(handler, session_store=store)
+    client.login(USERNAME, CALLER_VALUE)
+    before = store.load()
+    assert before is not None
+    client.logout()
+    after = store.load()
+    assert after is not None
+    assert after.device_id == before.device_id
+    assert after.access_token is None
+    client.close()
+    http_client.close()
+
+
+def test_stored_device_id_is_reused() -> None:
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID))
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_success_body())
+
+    client, http_client = _login_client(handler, session_store=store)
+    client.login(USERNAME, CALLER_VALUE)
+    body = seen["body"]
+    assert isinstance(body, dict)
+    assert body["DeviceId"] == DEVICE_ID
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"Success": False, "LoginType": 6},
+        {"Success": False, "Message": "Device Trust verification required."},
+        {
+            "Success": False,
+            "LoginType": 6,
+            "Message": "Device trust verification required.",
+        },
+        {"LoginType": 6, "Message": "Device trust verification required."},
+    ],
+)
+def test_device_trust_response_raises_device_trust_error(payload: dict[str, object]) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(DeviceTrustError, match="device approval required") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    assert isinstance(caught.value, AuthenticationError)
+    assert DEVICE_ID not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_session_busy_is_checked_before_device_trust() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "Success": False,
+                "LoginType": 6,
+                "Message": "You are already logged in from another device",
+            },
+        )
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(SessionBusyError, match="open session"):
+        client.login(USERNAME, CALLER_VALUE)
+    client.close()
+    http_client.close()
+
+
+def test_device_trust_error_omits_the_device_id() -> None:
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID))
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "Success": False,
+                "LoginType": 6,
+                "Message": "Device trust verification required.",
+            },
+        )
+
+    client, http_client = _login_client(handler, session_store=store)
+    with pytest.raises(DeviceTrustError) as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert DEVICE_ID not in text
+    assert DEVICE_ID not in repr(client)
+    assert DEVICE_ID not in repr(store)
     client.close()
     http_client.close()

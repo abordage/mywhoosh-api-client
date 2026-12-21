@@ -14,12 +14,13 @@ from pydantic import ValidationError
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
+    DeviceTrustError,
     ResponseError,
     SessionBusyError,
     TransportError,
 )
 from mywhoosh_api_client._models import LoginResult, _LoginResponse
-from mywhoosh_api_client._tokens import MemoryTokenStore, TokenStore
+from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import DEFAULT_TIMEOUT, send
 
 if TYPE_CHECKING:
@@ -30,6 +31,12 @@ DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 LOGIN_PATH = "/http-service/api/login"
 LOGIN_ACTION = 1001
 _SESSION_BUSY = "already logged in"
+_DEVICE_TRUST = "device trust"
+_DEVICE_TRUST_LOGIN_TYPE = 6
+_DEVICE_TRUST_MESSAGE = (
+    "device approval required; confirm the device from the email and log in again "
+    "with this client; later runs need a persistent SessionStore"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +61,7 @@ class Client:
         base_url: str = DEFAULT_BASE_URL,
         http_client: httpx.Client | None = None,
         timeout: httpx.Timeout | float | None = None,
-        token_store: TokenStore | None = None,
+        session_store: SessionStore | None = None,
         platform: str | None = None,
         reauth_on_401: bool = False,
     ) -> None:
@@ -66,10 +73,9 @@ class Client:
         self._closed = False
         self._owns_http_client = http_client is None
         self._http = http_client if http_client is not None else httpx.Client(base_url=base_url)
-        self._token_store = token_store if token_store is not None else MemoryTokenStore()
+        self._session_store = session_store if session_store is not None else MemorySessionStore()
         self._platform = platform
         self._reauth_on_401 = reauth_on_401
-        self._device_id = str(uuid.uuid4())
         self._username: str | None = None
         self._password: str | None = None
 
@@ -113,21 +119,24 @@ class Client:
             return result
 
     def logout(self) -> None:
-        """Clear the stored token. A server logout path is not called yet."""
+        """Clear the stored token. The device id stays. A server logout path is not called yet."""
         with self._lock:
             if self._closed:
                 raise TransportError("client is closed")
-            self._token_store.clear()
+            session = self._session_store.load()
+            if session is not None and session.access_token is not None:
+                self._session_store.save(Session(device_id=session.device_id))
             self._username = None
             self._password = None
 
     def _login(self, username: str, password: str) -> LoginResult:
+        device_id = self._device_id_for_login()
         body: dict[str, object] = {
             "Username": username,
             "Password": password,
             "Action": LOGIN_ACTION,
             "CorrelationId": str(uuid.uuid4()),
-            "DeviceId": self._device_id,
+            "DeviceId": device_id,
             "Authorization": "",
         }
         if self._platform is not None:
@@ -143,13 +152,31 @@ class Client:
         if payload.get("Success") is False:
             if isinstance(message, str) and _SESSION_BUSY in message.lower():
                 raise SessionBusyError("account already has an open session")
+            if _device_trust_required(payload):
+                raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
             raise AuthenticationError("login failed")
+        if not _has_access_token(payload) and _device_trust_required(payload):
+            raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
         try:
             parsed = _LoginResponse.model_validate(payload)
         except ValidationError as exc:
             raise ResponseError(_incomplete_login_message(exc)) from None
-        self._token_store.save(parsed.access_token)
+        self._session_store.save(Session(device_id=device_id, access_token=parsed.access_token))
         return LoginResult(whoosh_id=parsed.whoosh_id)
+
+    def _device_id_for_login(self) -> str:
+        session = self._session_store.load()
+        if session is not None:
+            return session.device_id
+        device_id = str(uuid.uuid4())
+        self._session_store.save(Session(device_id=device_id))
+        return device_id
+
+    def _access_token(self) -> str | None:
+        session = self._session_store.load()
+        if session is None:
+            return None
+        return session.access_token
 
     def _request(
         self,
@@ -167,7 +194,7 @@ class Client:
                 raise TransportError("client is closed")
             request_headers = dict(headers or {})
             if authorize:
-                token = self._token_store.load()
+                token = self._access_token()
                 if token is not None and "Authorization" not in request_headers:
                     request_headers["Authorization"] = f"Bearer {token}"
             try:
@@ -182,7 +209,7 @@ class Client:
                 ):
                     self._login(self._username, self._password)
                     retry_headers = dict(headers or {})
-                    token = self._token_store.load()
+                    token = self._access_token()
                     if token is not None and "Authorization" not in retry_headers:
                         retry_headers["Authorization"] = f"Bearer {token}"
                     try:
@@ -213,6 +240,18 @@ class Client:
                 timeout=self._timeout,
             )
         return Response(status_code=response.status_code, content=response.content)
+
+
+def _device_trust_required(payload: dict[str, object]) -> bool:
+    if payload.get("LoginType") == _DEVICE_TRUST_LOGIN_TYPE:
+        return True
+    message = payload.get("Message")
+    return isinstance(message, str) and _DEVICE_TRUST in message.lower()
+
+
+def _has_access_token(payload: dict[str, object]) -> bool:
+    token = payload.get("AccessToken")
+    return isinstance(token, str) and token != ""
 
 
 def _json_object(content: bytes) -> dict[str, object]:

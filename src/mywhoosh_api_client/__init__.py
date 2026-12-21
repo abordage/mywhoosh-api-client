@@ -6,28 +6,31 @@ from mywhoosh_api_client._client import Client
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
+    DeviceTrustError,
     MyWhooshError,
     RateLimitError,
     ResponseError,
     SessionBusyError,
-    TokenStoreError,
+    SessionStoreError,
     TransportError,
 )
 from mywhoosh_api_client._models import LoginResult
-from mywhoosh_api_client._tokens import FileTokenStore, TokenStore
+from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
 
 __all__ = [
     "APIError",
     "AuthenticationError",
     "Client",
-    "FileTokenStore",
+    "DeviceTrustError",
+    "FileSessionStore",
     "LoginResult",
     "MyWhooshError",
     "RateLimitError",
     "ResponseError",
+    "Session",
     "SessionBusyError",
-    "TokenStore",
-    "TokenStoreError",
+    "SessionStore",
+    "SessionStoreError",
     "TransportError",
     "__version__",
 ]
