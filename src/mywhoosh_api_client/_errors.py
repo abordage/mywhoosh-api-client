@@ -1,0 +1,43 @@
+"""Exception hierarchy. Messages must not contain passwords or tokens."""
+
+
+class MyWhooshError(Exception):
+    """Base error for this library."""
+
+
+class AuthenticationError(MyWhooshError):
+    """Login failed or the stored token was rejected."""
+
+
+class SessionBusyError(MyWhooshError):
+    """The account already has an open session."""
+
+
+class TokenStoreError(MyWhooshError):
+    """The token could not be read or written."""
+
+
+class APIError(MyWhooshError):
+    """The server returned an unsuccessful HTTP status."""
+
+    def __init__(self, message: str, *, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class RateLimitError(APIError):
+    """The server asked the client to wait longer than the retry limit."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int,
+        retry_after: float | None,
+    ) -> None:
+        super().__init__(message, status_code=status_code)
+        self.retry_after = retry_after
+
+
+class TransportError(MyWhooshError):
+    """The request failed before a usable HTTP response arrived."""

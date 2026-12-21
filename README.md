@@ -15,8 +15,8 @@ you choose to run a command.
 
 ## Status
 
-This revision contains the package skeleton: typed errors and a token store.
-HTTP login and account methods are not implemented yet.
+This revision contains a synchronous HTTP transport, typed errors and a token
+store. HTTP login and account methods are not implemented yet.
 
 ## Requirements
 

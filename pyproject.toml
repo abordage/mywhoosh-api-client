@@ -20,7 +20,9 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "httpx>=0.28.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/abordage/mywhoosh-api-client"
@@ -45,17 +47,60 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "RUF",
+    "ARG",
+    "BLE",
+    "C4",
+    "D",
+    "DTZ",
+    "FBT",
+    "G",
+    "LOG",
+    "N",
+    "PGH",
+    "PIE",
+    "PT",
+    "PTH",
+    "RET",
+    "S",
+    "T20",
+    "TC",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
 [tool.mypy]
 strict = true
 python_version = "3.11"
 files = ["src", "tests"]
+warn_unreachable = true
+enable_error_code = [
+    "ignore-without-code",
+    "redundant-expr",
+    "truthy-bool",
+    "possibly-undefined",
+    "deprecated",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -p no:cacheprovider"
-filterwarnings = ["error::ResourceWarning"]
+addopts = "-q -p no:cacheprovider --strict-markers --strict-config"
+filterwarnings = ["error"]
+xfail_strict = true
 
 [tool.coverage.run]
 source = ["mywhoosh_api_client"]

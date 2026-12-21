@@ -2,21 +2,29 @@
 
 from importlib.metadata import version
 
-from mywhoosh_api_client.errors import (
+from mywhoosh_api_client._client import Client
+from mywhoosh_api_client._errors import (
+    APIError,
     AuthenticationError,
     MyWhooshError,
+    RateLimitError,
     SessionBusyError,
     TokenStoreError,
+    TransportError,
 )
-from mywhoosh_api_client.tokens import FileTokenStore, TokenStore
+from mywhoosh_api_client._tokens import FileTokenStore, TokenStore
 
 __all__ = [
+    "APIError",
     "AuthenticationError",
+    "Client",
     "FileTokenStore",
     "MyWhooshError",
+    "RateLimitError",
     "SessionBusyError",
     "TokenStore",
     "TokenStoreError",
+    "TransportError",
     "__version__",
 ]
 
