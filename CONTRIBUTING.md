@@ -12,6 +12,9 @@ uv run pytest --cov
 
 Coverage stays at 90% or more.
 
+macOS tests run only when CI is started by hand (Actions, CI, Run workflow),
+because the GitHub queue for macOS arm64 runners is long.
+
 ## Pull requests
 
 - One topic per pull request, from a branch named after its type: `feat/login`,
