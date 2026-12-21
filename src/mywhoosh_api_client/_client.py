@@ -227,7 +227,7 @@ def _json_object(content: bytes) -> dict[str, object]:
 
 def _incomplete_login_message(exc: ValidationError) -> str:
     details: list[str] = []
-    for error in exc.errors(include_input=False, include_url=False):
+    for error in exc.errors():
         loc = ".".join(str(part) for part in error.get("loc", ()))
         kind = str(error.get("type", "invalid"))
         details.append(f"{loc}:{kind}" if loc else kind)
