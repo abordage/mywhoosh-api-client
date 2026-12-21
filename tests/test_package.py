@@ -1,3 +1,5 @@
+import inspect
+
 import mywhoosh_api_client
 from mywhoosh_api_client import (
     APIError,
@@ -16,7 +18,6 @@ PUBLIC = {
     "FileTokenStore",
     "MyWhooshError",
     "RateLimitError",
-    "Response",
     "SessionBusyError",
     "TokenStore",
     "TokenStoreError",
@@ -33,6 +34,18 @@ def test_public_api_matches_all() -> None:
     assert set(mywhoosh_api_client.__all__) == PUBLIC
     for name in mywhoosh_api_client.__all__:
         assert hasattr(mywhoosh_api_client, name)
+
+
+def test_public_classes_and_methods_have_docstrings() -> None:
+    for name in mywhoosh_api_client.__all__:
+        obj = getattr(mywhoosh_api_client, name)
+        if not inspect.isclass(obj):
+            continue
+        assert obj.__doc__
+        for attr_name, attr in inspect.getmembers(obj, predicate=inspect.isfunction):
+            if attr_name.startswith("_"):
+                continue
+            assert attr.__doc__
 
 
 def test_errors_share_one_base() -> None:

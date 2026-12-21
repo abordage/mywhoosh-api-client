@@ -39,6 +39,7 @@ class FileTokenStore:
         return f"FileTokenStore({str(self._path)!r})"
 
     def load(self) -> str | None:
+        """Return the stored token, or None if none is stored."""
         if not self._path.exists():
             return None
         if _POSIX:
@@ -53,6 +54,7 @@ class FileTokenStore:
         return token
 
     def save(self, token: str) -> None:
+        """Replace the stored token."""
         if not token or "\n" in token or token.strip() != token:
             raise TokenStoreError("token must be a single non-empty line")
         parent = self._path.parent
@@ -75,6 +77,7 @@ class FileTokenStore:
             raise
 
     def clear(self) -> None:
+        """Remove the stored token if it exists."""
         try:
             self._path.unlink()
         except FileNotFoundError:

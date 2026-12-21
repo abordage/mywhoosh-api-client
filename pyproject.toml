@@ -76,7 +76,6 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D"]
-"src/**/_*.py" = ["D"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

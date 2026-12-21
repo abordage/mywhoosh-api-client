@@ -15,8 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from types import TracebackType
 
-__all__ = ["Client", "Response"]
-
 
 @dataclass(frozen=True, slots=True)
 class Response:
@@ -69,7 +67,7 @@ class Client:
         if self._owns_http_client:
             self._http.close()
 
-    def request(
+    def _request(
         self,
         method: str,
         url: str,

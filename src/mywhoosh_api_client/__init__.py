@@ -2,7 +2,7 @@
 
 from importlib.metadata import version
 
-from mywhoosh_api_client._client import Client, Response
+from mywhoosh_api_client._client import Client
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
@@ -21,7 +21,6 @@ __all__ = [
     "FileTokenStore",
     "MyWhooshError",
     "RateLimitError",
-    "Response",
     "SessionBusyError",
     "TokenStore",
     "TokenStoreError",
