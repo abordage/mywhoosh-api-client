@@ -29,6 +29,28 @@ class TokenStore(Protocol):
         """Remove the stored token if it exists."""
 
 
+class MemoryTokenStore:
+    """Keep one token in memory. Used when the caller does not pass a store."""
+
+    def __init__(self) -> None:
+        self._token: str | None = None
+
+    def __repr__(self) -> str:
+        return "MemoryTokenStore()"
+
+    def load(self) -> str | None:
+        """Return the stored token, or None if none is stored."""
+        return self._token
+
+    def save(self, token: str) -> None:
+        """Replace the stored token."""
+        self._token = token
+
+    def clear(self) -> None:
+        """Remove the stored token if it exists."""
+        self._token = None
+
+
 class FileTokenStore:
     """Store one token in a file. On POSIX the file is owner-only."""
 

@@ -6,6 +6,7 @@ from mywhoosh_api_client import (
     AuthenticationError,
     MyWhooshError,
     RateLimitError,
+    ResponseError,
     SessionBusyError,
     TokenStoreError,
     TransportError,
@@ -16,8 +17,10 @@ PUBLIC = {
     "AuthenticationError",
     "Client",
     "FileTokenStore",
+    "LoginResult",
     "MyWhooshError",
     "RateLimitError",
+    "ResponseError",
     "SessionBusyError",
     "TokenStore",
     "TokenStoreError",
@@ -42,10 +45,11 @@ def test_public_classes_and_methods_have_docstrings() -> None:
         if not inspect.isclass(obj):
             continue
         assert obj.__doc__
-        for attr_name, attr in inspect.getmembers(obj, predicate=inspect.isfunction):
+        for attr_name, attr in vars(obj).items():
             if attr_name.startswith("_"):
                 continue
-            assert attr.__doc__
+            if inspect.isfunction(attr):
+                assert attr.__doc__
 
 
 def test_errors_share_one_base() -> None:
@@ -55,3 +59,4 @@ def test_errors_share_one_base() -> None:
     assert issubclass(APIError, MyWhooshError)
     assert issubclass(RateLimitError, APIError)
     assert issubclass(TransportError, MyWhooshError)
+    assert issubclass(ResponseError, MyWhooshError)

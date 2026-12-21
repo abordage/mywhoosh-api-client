@@ -18,7 +18,7 @@ def _client(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> Iterator[Client]:
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
-    client = Client(BASE_URL, http_client=http_client)
+    client = Client(base_url=BASE_URL, http_client=http_client)
     try:
         yield client
     finally:
@@ -42,9 +42,20 @@ def test_success_sets_user_agent() -> None:
     assert seen["url"] == "https://example.test/ping"
 
 
+def test_default_base_url_is_the_public_api() -> None:
+    client = Client()
+    assert client._base_url == "https://services.mywhoosh.com"
+    client.close()
+
+
+def test_base_url_is_keyword_only() -> None:
+    with pytest.raises(TypeError):
+        Client(BASE_URL)  # type: ignore[call-arg]
+
+
 def test_repr_shows_base_url_only() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    client = Client(BASE_URL, http_client=http_client)
+    client = Client(base_url=BASE_URL, http_client=http_client)
     assert repr(client) == f"Client({BASE_URL!r})"
     client.close()
     http_client.close()
@@ -59,7 +70,7 @@ def test_close_is_idempotent_and_blocks_later_requests() -> None:
 
 
 def test_owned_http_client_closes_with_context_manager() -> None:
-    with Client(BASE_URL) as client:
+    with Client(base_url=BASE_URL) as client:
         pass
     with pytest.raises(TransportError, match="closed"):
         client._request("GET", "/ping")
@@ -67,7 +78,7 @@ def test_owned_http_client_closes_with_context_manager() -> None:
 
 def test_injected_http_client_stays_open() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    with Client(BASE_URL, http_client=http_client) as client:
+    with Client(base_url=BASE_URL, http_client=http_client) as client:
         client._request("GET", "/ping")
     assert not http_client.is_closed
     http_client.close()
@@ -75,7 +86,7 @@ def test_injected_http_client_stays_open() -> None:
 
 def test_float_timeout_is_accepted() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    client = Client(BASE_URL, http_client=http_client, timeout=5.0)
+    client = Client(base_url=BASE_URL, http_client=http_client, timeout=5.0)
     assert client._request("GET", "/ping").status_code == 200
     client.close()
     http_client.close()
