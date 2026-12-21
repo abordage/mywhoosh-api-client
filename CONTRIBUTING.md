@@ -49,8 +49,8 @@ version is 0.x, a major release from 1.0.0.
 
 ## Repository settings
 
-When the GitHub repository is created, allow squash merges only and leave the
-squash commit body empty:
+The repository allows squash merges only and leaves the squash commit body
+empty:
 
 ```bash
 gh api --method PATCH repos/abordage/mywhoosh-api-client \
@@ -63,11 +63,22 @@ gh api --method PATCH repos/abordage/mywhoosh-api-client \
 
 ## Releases
 
-Until the first public release, the Release workflow runs only when started by
-hand. It reads the commit titles since the last tag, writes the next version
-into `pyproject.toml` and `uv.lock`, updates `CHANGELOG.md`, tags `vX.Y.Z` and
-creates the GitHub release. A later job builds that tag and, after approval,
+Until the first public release, start the Release workflow by hand on `main`.
+It writes the next version into `pyproject.toml` and `uv.lock`, updates
+`CHANGELOG.md` and opens a pull request titled `chore(release): prepare X.Y.Z`.
+GitHub holds the checks on that pull request until a maintainer selects
+Approve workflows to run. After the squash merge, the same workflow tags
+`vX.Y.Z`, publishes the GitHub release as a draft with `uv.lock`, then
+publishes the draft. A later job builds that tag and, after approval,
 publishes it to PyPI. Do not edit the version or the changelog by hand.
+
+The `main` ruleset requires a pull request to be up to date before merge.
+If a release pull request is behind `main`, do not update it with Update
+branch. Close it, delete the `chore/release-X.Y.Z` branch, and start the
+Release workflow again.
+
+Write permission in GitHub Actions belongs only to the Release jobs that open
+the release pull request and that create the tag and the GitHub release.
 
 ## Secrets
 

@@ -2,43 +2,143 @@ name: Release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  release:
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
-    outputs:
-      released: ${{ steps.release.outputs.released }}
-      version: ${{ steps.release.outputs.version }}
-      tag: ${{ steps.release.outputs.tag }}
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Require main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "start the Release workflow on main"
+            exit 1
+          fi
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Release
-        id: release
+      - name: Stamp the next version
+        id: stamp
+        run: |
+          uvx python-semantic-release==10.7.0 version --no-commit --no-tag
+          if git diff --quiet && git diff --cached --quiet; then
+            echo "released=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          version="$(uvx python-semantic-release==10.7.0 version --print)"
+          echo "released=true" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      - name: Open the release pull request
+        if: steps.stamp.outputs.released == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uvx python-semantic-release==10.7.0 version
+          VERSION: ${{ steps.stamp.outputs.version }}
+        run: |
+          branch="chore/release-${VERSION}"
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
+            echo "branch ${branch} already exists"
+            exit 1
+          fi
+          git checkout -b "${branch}"
+          git add pyproject.toml uv.lock CHANGELOG.md
+          git diff --cached --name-only
+          extra="$(git status --porcelain | awk '{print $2}' | grep -Ev '^(pyproject.toml|uv.lock|CHANGELOG.md)$' || true)"
+          if [ -n "${extra}" ]; then
+            echo "unexpected release files:"
+            echo "${extra}"
+            exit 1
+          fi
+          git commit -m "chore(release): prepare ${VERSION}"
+          git push -u origin HEAD
+          {
+            echo "Stamp version ${VERSION}."
+            echo
+            echo "GitHub holds the checks on this pull request until a maintainer selects"
+            echo "Approve workflows to run. After the squash merge, the Release workflow"
+            echo "tags v${VERSION} and publishes the GitHub release."
+          } > /tmp/release-pr-body.md
+          gh pr create \
+            --base main \
+            --head "${branch}" \
+            --title "chore(release): prepare ${VERSION}" \
+            --body-file /tmp/release-pr-body.md
+
+  tag:
+    if: "github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare ')"
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      released: ${{ steps.tag.outputs.released }}
+      version: ${{ steps.tag.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Tag and publish the GitHub release
+        id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          print(tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"])
+          PY
+          )"
+          tag="v${version}"
+          title="$(git log -1 --pretty=%s)"
+          case "${title}" in
+            "chore(release): prepare ${version} (#"*) ;;
+            *)
+              echo "release commit title ${title} does not match version ${version}"
+              exit 1
+              ;;
+          esac
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "tag ${tag} already exists"
+          else
+            git tag "${tag}" "${GITHUB_SHA}"
+            git push origin "refs/tags/${tag}"
+          fi
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "GitHub release ${tag} already exists"
+          else
+            gh release create "${tag}" --draft --verify-tag --title "${tag}" --generate-notes
+            gh release upload "${tag}" uv.lock
+            gh release edit "${tag}" --draft=false
+          fi
+          echo "released=true" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
 
   build:
-    needs: release
-    if: needs.release.outputs.released == 'true'
+    needs: tag
+    if: needs.tag.outputs.released == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -46,7 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.tag }}
+          ref: ${{ needs.tag.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -54,7 +154,7 @@ jobs:
       - run: uv build
       - name: Check the built version
         env:
-          EXPECTED: ${{ needs.release.outputs.version }}
+          EXPECTED: ${{ needs.tag.outputs.version }}
         run: |
           uv run python - <<'PY'
           import os
@@ -78,8 +178,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [release, build]
-    if: needs.release.outputs.released == 'true'
+    needs: [tag, build]
+    if: needs.tag.outputs.released == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
