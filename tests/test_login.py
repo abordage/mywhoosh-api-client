@@ -1,5 +1,6 @@
 import json
 import logging
+import traceback
 from collections.abc import Callable
 
 import httpx
@@ -212,7 +213,8 @@ def test_incomplete_login_response_raises_response_error() -> None:
     client, http_client = _login_client(handler)
     with pytest.raises(ResponseError, match="incomplete") as caught:
         client.login(USERNAME, CALLER_VALUE)
-    assert caught.value.__cause__ is not None
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ is True
     client.close()
     http_client.close()
 
@@ -292,6 +294,45 @@ def test_login_json_array_raises_response_error() -> None:
     with pytest.raises(ResponseError, match="not an object") as caught:
         client.login(USERNAME, CALLER_VALUE)
     assert "nope" not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_response_error_traceback_omits_response_values() -> None:
+    token_as_number = 12345678
+    whoosh_id = "secret-whoosh-id"
+
+    def wrong_token_type(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"Success": True, "AccessToken": token_as_number, "WhooshId": whoosh_id},
+        )
+
+    def missing_token(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"Success": True, "WhooshId": whoosh_id})
+
+    for handler in (wrong_token_type, missing_token):
+        client, http_client = _login_client(handler)
+        with pytest.raises(ResponseError, match="incomplete") as caught:
+            client.login(USERNAME, CALLER_VALUE)
+        text = "".join(
+            traceback.format_exception(caught.type, caught.value, caught.tb),
+        )
+        assert str(token_as_number) not in text
+        assert whoosh_id not in text
+        assert ACCESS not in text
+        client.close()
+        http_client.close()
+
+
+def test_non_utf8_login_response_raises_response_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"\x80abc")
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(ResponseError, match="not JSON") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    assert caught.value.__cause__ is not None
     client.close()
     http_client.close()
 
