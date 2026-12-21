@@ -82,7 +82,7 @@ jobs:
             --body-file /tmp/release-pr-body.md
 
   tag:
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare ')
+    if: "github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(release): prepare ')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
