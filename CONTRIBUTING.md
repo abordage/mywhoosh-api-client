@@ -63,7 +63,7 @@ gh api --method PATCH repos/abordage/mywhoosh-api-client \
 
 ## Releases
 
-Until the first public release, start the Release workflow by hand on `main`.
+Start the Release workflow by hand on `main`.
 It writes the next version into `pyproject.toml` and `uv.lock`, updates
 `CHANGELOG.md` and opens a pull request titled `chore(release): prepare X.Y.Z`.
 GitHub holds the checks on that pull request until a maintainer selects
