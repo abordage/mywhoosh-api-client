@@ -147,7 +147,7 @@ class Client:
         try:
             parsed = _LoginResponse.model_validate(payload)
         except ValidationError as exc:
-            raise ResponseError("login response is incomplete") from exc
+            raise ResponseError(_incomplete_login_message(exc)) from None
         self._token_store.save(parsed.access_token)
         return LoginResult(whoosh_id=parsed.whoosh_id)
 
@@ -218,8 +218,19 @@ class Client:
 def _json_object(content: bytes) -> dict[str, object]:
     try:
         payload = json.loads(content)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ResponseError("login response is not JSON") from exc
     if not isinstance(payload, dict):
         raise ResponseError("login response is not an object")
     return payload
+
+
+def _incomplete_login_message(exc: ValidationError) -> str:
+    details: list[str] = []
+    for error in exc.errors():
+        loc = ".".join(str(part) for part in error.get("loc", ()))
+        kind = str(error.get("type", "invalid"))
+        details.append(f"{loc}:{kind}" if loc else kind)
+    if not details:
+        return "login response is incomplete"
+    return "login response is incomplete: " + ", ".join(details)
