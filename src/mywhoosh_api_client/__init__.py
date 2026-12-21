@@ -8,10 +8,12 @@ from mywhoosh_api_client._errors import (
     AuthenticationError,
     MyWhooshError,
     RateLimitError,
+    ResponseError,
     SessionBusyError,
     TokenStoreError,
     TransportError,
 )
+from mywhoosh_api_client._models import LoginResult
 from mywhoosh_api_client._tokens import FileTokenStore, TokenStore
 
 __all__ = [
@@ -19,8 +21,10 @@ __all__ = [
     "AuthenticationError",
     "Client",
     "FileTokenStore",
+    "LoginResult",
     "MyWhooshError",
     "RateLimitError",
+    "ResponseError",
     "SessionBusyError",
     "TokenStore",
     "TokenStoreError",

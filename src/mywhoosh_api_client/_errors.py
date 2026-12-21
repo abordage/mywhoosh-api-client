@@ -41,3 +41,7 @@ class RateLimitError(APIError):
 
 class TransportError(MyWhooshError):
     """The request failed before a usable HTTP response arrived."""
+
+
+class ResponseError(MyWhooshError):
+    """The server returned a response that could not be parsed."""

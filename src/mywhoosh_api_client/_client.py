@@ -1,19 +1,35 @@
-"""Synchronous client. One request at a time. MyWhoosh paths are added later."""
+"""Synchronous client. One request at a time."""
 
 from __future__ import annotations
 
+import json
 import threading
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
 import httpx
+from pydantic import ValidationError
 
-from mywhoosh_api_client._errors import TransportError
+from mywhoosh_api_client._errors import (
+    APIError,
+    AuthenticationError,
+    ResponseError,
+    SessionBusyError,
+    TransportError,
+)
+from mywhoosh_api_client._models import LoginResult, _LoginResponse
+from mywhoosh_api_client._tokens import MemoryTokenStore, TokenStore
 from mywhoosh_api_client._transport import DEFAULT_TIMEOUT, send
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from types import TracebackType
+
+DEFAULT_BASE_URL = "https://services.mywhoosh.com"
+LOGIN_PATH = "/http-service/api/login"
+LOGIN_ACTION = 1001
+_SESSION_BUSY = "already logged in"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,25 +41,37 @@ class Response:
 
 
 class Client:
-    """Send HTTP requests for one caller.
+    """Log in to one MyWhoosh account and send requests for that session.
 
-    Paths must be relative. An absolute URL is rejected so a later token cannot
-    be sent to another host.
+    Paths must be relative. An absolute URL is rejected so the token cannot be
+    sent to another host. ``platform`` is omitted unless the caller sets it.
+    The default is not ``Android``. ``base_url`` defaults to the public API.
     """
 
     def __init__(
         self,
-        base_url: str,
         *,
+        base_url: str = DEFAULT_BASE_URL,
         http_client: httpx.Client | None = None,
         timeout: httpx.Timeout | float | None = None,
+        token_store: TokenStore | None = None,
+        platform: str | None = None,
+        reauth_on_401: bool = False,
     ) -> None:
+        if platform is not None and (platform == "" or platform.strip() != platform):
+            raise ValueError("platform must be a non-empty string without surrounding spaces")
         self._base_url = base_url
         self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._closed = False
         self._owns_http_client = http_client is None
         self._http = http_client if http_client is not None else httpx.Client(base_url=base_url)
+        self._token_store = token_store if token_store is not None else MemoryTokenStore()
+        self._platform = platform
+        self._reauth_on_401 = reauth_on_401
+        self._device_id = str(uuid.uuid4())
+        self._username: str | None = None
+        self._password: str | None = None
 
     def __repr__(self) -> str:
         return f"Client({self._base_url!r})"
@@ -61,11 +89,67 @@ class Client:
 
     def close(self) -> None:
         """Close the HTTP client this object created. An injected client stays open."""
-        if self._closed:
-            return
-        self._closed = True
-        if self._owns_http_client:
-            self._http.close()
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._password = None
+            self._username = None
+            if self._owns_http_client:
+                self._http.close()
+
+    def login(self, username: str, password: str) -> LoginResult:
+        """Log in and store the access token. The password is not written to logs."""
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            result = self._login(username, password)
+            if self._reauth_on_401:
+                self._username = username
+                self._password = password
+            else:
+                self._username = None
+                self._password = None
+            return result
+
+    def logout(self) -> None:
+        """Clear the stored token. A server logout path is not called yet."""
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            self._token_store.clear()
+            self._username = None
+            self._password = None
+
+    def _login(self, username: str, password: str) -> LoginResult:
+        body: dict[str, object] = {
+            "Username": username,
+            "Password": password,
+            "Action": LOGIN_ACTION,
+            "CorrelationId": str(uuid.uuid4()),
+            "DeviceId": self._device_id,
+            "Authorization": "",
+        }
+        if self._platform is not None:
+            body["Platform"] = self._platform
+        try:
+            response = self._request("POST", LOGIN_PATH, json=body, authorize=False)
+        except APIError as exc:
+            if exc.status_code == 401:
+                raise AuthenticationError("login failed") from exc
+            raise
+        payload = _json_object(response.content)
+        message = payload.get("Message")
+        if payload.get("Success") is False:
+            if isinstance(message, str) and _SESSION_BUSY in message.lower():
+                raise SessionBusyError("account already has an open session")
+            raise AuthenticationError("login failed")
+        try:
+            parsed = _LoginResponse.model_validate(payload)
+        except ValidationError as exc:
+            raise ResponseError("login response is incomplete") from exc
+        self._token_store.save(parsed.access_token)
+        return LoginResult(whoosh_id=parsed.whoosh_id)
 
     def _request(
         self,
@@ -75,19 +159,67 @@ class Client:
         headers: Mapping[str, str] | None = None,
         content: bytes | str | None = None,
         json: object | None = None,
+        authorize: bool = True,
     ) -> Response:
         """Send one request and return its status and body."""
-        if self._closed:
-            raise TransportError("client is closed")
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            request_headers = dict(headers or {})
+            if authorize:
+                token = self._token_store.load()
+                if token is not None and "Authorization" not in request_headers:
+                    request_headers["Authorization"] = f"Bearer {token}"
+            try:
+                return self._send(method, url, request_headers, content, json)
+            except APIError as exc:
+                if exc.status_code != 401 or not authorize:
+                    raise
+                if (
+                    self._reauth_on_401
+                    and self._username is not None
+                    and self._password is not None
+                ):
+                    self._login(self._username, self._password)
+                    retry_headers = dict(headers or {})
+                    token = self._token_store.load()
+                    if token is not None and "Authorization" not in retry_headers:
+                        retry_headers["Authorization"] = f"Bearer {token}"
+                    try:
+                        return self._send(method, url, retry_headers, content, json)
+                    except APIError as retry_exc:
+                        if retry_exc.status_code == 401:
+                            raise AuthenticationError("token was rejected") from retry_exc
+                        raise
+                raise AuthenticationError("token was rejected") from exc
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        content: bytes | str | None,
+        json_body: object | None,
+    ) -> Response:
         with self._lock:
             response = send(
                 self._http,
                 method=method,
                 base_url=self._base_url,
                 url=url,
-                headers=dict(headers or {}),
+                headers=headers,
                 content=content,
-                json=json,
+                json=json_body,
                 timeout=self._timeout,
             )
         return Response(status_code=response.status_code, content=response.content)
+
+
+def _json_object(content: bytes) -> dict[str, object]:
+    try:
+        payload = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ResponseError("login response is not JSON") from exc
+    if not isinstance(payload, dict):
+        raise ResponseError("login response is not an object")
+    return payload
