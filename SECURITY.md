@@ -1,6 +1,7 @@
 # Security
 
-Report a vulnerability by email to <box@abordage.dev>, not in an issue.
+Report a vulnerability with [GitHub private vulnerability reporting](https://github.com/abordage/mywhoosh-api-client/security/advisories/new).
+If that form is unavailable, email <box@abordage.dev>. Do not open an issue.
 
 What counts here:
 
