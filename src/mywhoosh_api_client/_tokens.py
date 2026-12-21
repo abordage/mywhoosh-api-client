@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Protocol
 
-from mywhoosh_api_client.errors import TokenStoreError
+from mywhoosh_api_client._errors import TokenStoreError
 
 _OWNER_ONLY_FILE = 0o600
 _OWNER_ONLY_DIR = 0o700
@@ -59,7 +59,7 @@ class FileTokenStore:
         created_parent = not parent.exists()
         parent.mkdir(mode=_OWNER_ONLY_DIR, parents=True, exist_ok=True)
         if created_parent and _POSIX:
-            os.chmod(parent, _OWNER_ONLY_DIR)
+            parent.chmod(_OWNER_ONLY_DIR)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{self._path.name}.", dir=parent)
         tmp_path = Path(tmp_name)
         try:
@@ -68,8 +68,8 @@ class FileTokenStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             if _POSIX:
-                os.chmod(tmp_path, _OWNER_ONLY_FILE)
-            os.replace(tmp_path, self._path)
+                tmp_path.chmod(_OWNER_ONLY_FILE)
+            tmp_path.replace(self._path)
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise

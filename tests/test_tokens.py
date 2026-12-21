@@ -3,8 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from mywhoosh_api_client.errors import TokenStoreError
-from mywhoosh_api_client.tokens import FileTokenStore
+from mywhoosh_api_client import FileTokenStore, TokenStoreError
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 
@@ -94,10 +93,10 @@ def test_save_keeps_the_previous_token_when_replace_fails(
     store = FileTokenStore(path)
     store.save("first")
 
-    def fail_replace(src: Path, dst: Path) -> None:
+    def fail_replace(_self: Path, _target: Path) -> None:
         raise OSError("replace failed")
 
-    monkeypatch.setattr(os, "replace", fail_replace)
+    monkeypatch.setattr(Path, "replace", fail_replace)
     with pytest.raises(OSError, match="replace failed"):
         store.save("second")
     assert path.read_text(encoding="utf-8") == "first\n"

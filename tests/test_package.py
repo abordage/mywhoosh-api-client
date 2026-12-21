@@ -1,17 +1,44 @@
 import mywhoosh_api_client
-from mywhoosh_api_client.errors import (
+from mywhoosh_api_client import (
+    APIError,
     AuthenticationError,
     MyWhooshError,
+    RateLimitError,
     SessionBusyError,
     TokenStoreError,
+    TransportError,
 )
+
+PUBLIC = {
+    "APIError",
+    "AuthenticationError",
+    "Client",
+    "FileTokenStore",
+    "MyWhooshError",
+    "RateLimitError",
+    "Response",
+    "SessionBusyError",
+    "TokenStore",
+    "TokenStoreError",
+    "TransportError",
+    "__version__",
+}
 
 
 def test_version_is_exposed() -> None:
     assert mywhoosh_api_client.__version__ == "0.0.0"
 
 
+def test_public_api_matches_all() -> None:
+    assert set(mywhoosh_api_client.__all__) == PUBLIC
+    for name in mywhoosh_api_client.__all__:
+        assert hasattr(mywhoosh_api_client, name)
+
+
 def test_errors_share_one_base() -> None:
     assert issubclass(AuthenticationError, MyWhooshError)
     assert issubclass(SessionBusyError, MyWhooshError)
     assert issubclass(TokenStoreError, MyWhooshError)
+    assert issubclass(APIError, MyWhooshError)
+    assert issubclass(RateLimitError, APIError)
+    assert issubclass(TransportError, MyWhooshError)
