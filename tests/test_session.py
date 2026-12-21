@@ -1,0 +1,162 @@
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from mywhoosh_api_client import FileSessionStore, Session, SessionStoreError
+
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+DEVICE_ID = "00000000-0000-0000-0000-0000000000aa"
+ACCESS = "stored-value"
+FIRST = "first"
+SECOND = "second"
+LEADING = " leading"
+TRAILING = "trailing "
+TWO_LINES = "two\nlines"
+
+
+def _session(*, value: str | None = ACCESS) -> Session:
+    return Session(device_id=DEVICE_ID, access_token=value)
+
+
+def test_missing_file_loads_as_none(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    assert store.load() is None
+
+
+def test_save_then_load_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "sessions" / "session"
+    store = FileSessionStore(path)
+    store.save(_session())
+    loaded = store.load()
+    assert loaded == _session()
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_save_replaces_the_previous_session(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    store.save(_session(value=FIRST))
+    store.save(_session(value=SECOND))
+    loaded = store.load()
+    assert loaded is not None
+    assert loaded.access_token == SECOND
+    assert loaded.device_id == DEVICE_ID
+
+
+def test_clear_removes_the_file(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    store.save(_session())
+    store.clear()
+    store.clear()
+    assert store.load() is None
+
+
+@posix_only
+def test_load_rejects_a_file_readable_by_others(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    store = FileSessionStore(path)
+    store.save(_session())
+    path.chmod(0o644)
+    with pytest.raises(SessionStoreError, match="wider than 0600"):
+        store.load()
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "stored-value\n",
+        "{",
+        "[]\n",
+        '{"version": 2, "device_id": "00000000-0000-0000-0000-0000000000aa"}\n',
+        '{"version": 1}\n',
+        '{"version": 1, "device_id": 1, "access_token": null}\n',
+        '{"version": 1, "device_id": "00000000-0000-0000-0000-0000000000aa", "access_token": 1}\n',
+        '{"version": 1, "device_id": "", "access_token": null}\n',
+    ],
+)
+def test_load_rejects_a_damaged_or_old_file(tmp_path: Path, contents: str) -> None:
+    path = tmp_path / "session"
+    path.write_text(contents, encoding="utf-8")
+    if os.name != "nt":
+        path.chmod(0o600)
+    store = FileSessionStore(path)
+    with pytest.raises(SessionStoreError) as caught:
+        store.load()
+    assert DEVICE_ID not in str(caught.value)
+    assert ACCESS not in str(caught.value)
+    assert "stored-value" not in str(caught.value)
+
+
+def test_load_rejects_non_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    path.write_bytes(b"\x80abc")
+    if os.name != "nt":
+        path.chmod(0o600)
+    store = FileSessionStore(path)
+    with pytest.raises(SessionStoreError, match="not valid JSON"):
+        store.load()
+
+
+@pytest.mark.parametrize(
+    "session",
+    [
+        Session(device_id=""),
+        Session(device_id=" leading"),
+        Session(device_id="trailing "),
+        Session(device_id="two\nlines"),
+        Session(device_id=DEVICE_ID, access_token=""),
+        Session(device_id=DEVICE_ID, access_token=LEADING),
+        Session(device_id=DEVICE_ID, access_token=TRAILING),
+        Session(device_id=DEVICE_ID, access_token=TWO_LINES),
+    ],
+)
+def test_save_rejects_a_session_that_is_not_one_line(tmp_path: Path, session: Session) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    with pytest.raises(SessionStoreError, match="single non-empty line"):
+        store.save(session)
+
+
+@posix_only
+def test_save_replaces_a_world_readable_file(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    path.write_text("old-value\n", encoding="utf-8")
+    path.chmod(0o644)
+    store = FileSessionStore(path)
+    store.save(_session())
+    assert store.load() == _session()
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_save_keeps_the_previous_session_when_replace_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "session"
+    store = FileSessionStore(path)
+    store.save(_session(value=FIRST))
+
+    def fail_replace(_self: Path, _target: Path) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="replace failed"):
+        store.save(_session(value=SECOND))
+    loaded = store.load()
+    assert loaded is not None
+    assert loaded.access_token == FIRST
+    assert list(tmp_path.glob(".session.*")) == []
+
+
+def test_repr_does_not_include_session_values(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    session = _session()
+    store.save(session)
+    rendered = repr(store) + repr(session)
+    assert ACCESS not in rendered
+    assert DEVICE_ID not in rendered
+    assert "FileSessionStore" in rendered
+    payload = json.loads((tmp_path / "session").read_text(encoding="utf-8"))
+    assert payload["version"] == 1
+    assert payload["device_id"] == DEVICE_ID

@@ -16,7 +16,8 @@ you choose to run a command.
 ## Status
 
 This revision can log in and log out. Account methods are not implemented yet.
-Login and logout paths are preliminary until a live check.
+A live login was refused until the device is approved by email. A successful
+login is not verified yet.
 
 ## Requirements
 
@@ -41,14 +42,28 @@ itself as the official Android app.
 ```python
 from pathlib import Path
 
-from mywhoosh_api_client import Client, FileTokenStore
+from mywhoosh_api_client import Client, DeviceTrustError, FileSessionStore
 
-store = FileTokenStore(Path.home() / ".config" / "mywhoosh-api-client" / "token")
-with Client(token_store=store) as client:
-    result = client.login("rider@example.com", "password-from-the-caller")
+store = FileSessionStore(Path.home() / ".config" / "mywhoosh-api-client" / "session")
+with Client(session_store=store) as client:
+    try:
+        result = client.login("rider@example.com", "password-from-the-caller")
+    except DeviceTrustError:
+        # Approve the device from the MyWhoosh email, then log in again.
+        result = client.login("rider@example.com", "password-from-the-caller")
     print(result.whoosh_id)
     client.logout()
 ```
+
+A new device id is saved before the login request. MyWhoosh then sends an
+email to approve that device. After approval, log in again with the same
+session store. Later runs need a persistent `SessionStore`; the default store
+keeps the device id only in memory.
+
+The session file holds a format version, the device id and the access token.
+Keep it as carefully as a password: after the device is approved, the password
+and this device id can log in without another email. To forget the device,
+delete the file.
 
 The application may read the email and password from the environment and pass
 them to `login`. Environment variables are visible to other processes of the
@@ -60,20 +75,22 @@ import os
 client.login(os.environ["MYWHOOSH_USERNAME"], os.environ["MYWHOOSH_PASSWORD"])
 ```
 
-On POSIX the token file is written with mode `0600`, and a file that is readable
+On POSIX the session file is written with mode `0600`, and a file that is readable
 by group or others is refused. On Windows those mode bits are not available: the
 file is protected by the permissions of the user profile.
 
 `login` returns `LoginResult` with `whoosh_id`. The access token is stored in
-the token store and is not a field of that result. A response that is not JSON,
+the session store and is not a field of that result. A response that is not JSON,
 is not an object, or does not match the login model raises `ResponseError`.
-`AuthenticationError` is only an explicit login refusal or a rejected token.
+`DeviceTrustError` means the device must be approved by email. It is a subclass
+of `AuthenticationError`. Any other explicit login refusal or a rejected token
+raises `AuthenticationError`.
 
-`logout` clears the stored token. A server logout path is not called until a
-live check finds one.
+`logout` clears the stored token and keeps the device id. A server logout path
+is not called until a live check finds one.
 
-Do not commit the token file. Passwords and tokens are not written to logs or
-to `repr`. On HTTP 401 the client does not log in again unless
+Do not commit the session file. Passwords, tokens and device ids are not written
+to logs or to `repr`. On HTTP 401 the client does not log in again unless
 `reauth_on_401=True`. The default is off.
 
 ## One session

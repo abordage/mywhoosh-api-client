@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoginResult(BaseModel):
-    """Successful login. Tokens stay in the token store."""
+    """Successful login. Tokens stay in the session store."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 

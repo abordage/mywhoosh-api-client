@@ -4,11 +4,12 @@ import mywhoosh_api_client
 from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
+    DeviceTrustError,
     MyWhooshError,
     RateLimitError,
     ResponseError,
     SessionBusyError,
-    TokenStoreError,
+    SessionStoreError,
     TransportError,
 )
 
@@ -16,14 +17,16 @@ PUBLIC = {
     "APIError",
     "AuthenticationError",
     "Client",
-    "FileTokenStore",
+    "DeviceTrustError",
+    "FileSessionStore",
     "LoginResult",
     "MyWhooshError",
     "RateLimitError",
     "ResponseError",
+    "Session",
     "SessionBusyError",
-    "TokenStore",
-    "TokenStoreError",
+    "SessionStore",
+    "SessionStoreError",
     "TransportError",
     "__version__",
 }
@@ -54,8 +57,9 @@ def test_public_classes_and_methods_have_docstrings() -> None:
 
 def test_errors_share_one_base() -> None:
     assert issubclass(AuthenticationError, MyWhooshError)
+    assert issubclass(DeviceTrustError, AuthenticationError)
     assert issubclass(SessionBusyError, MyWhooshError)
-    assert issubclass(TokenStoreError, MyWhooshError)
+    assert issubclass(SessionStoreError, MyWhooshError)
     assert issubclass(APIError, MyWhooshError)
     assert issubclass(RateLimitError, APIError)
     assert issubclass(TransportError, MyWhooshError)

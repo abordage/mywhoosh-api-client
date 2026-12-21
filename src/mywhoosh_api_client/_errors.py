@@ -1,4 +1,4 @@
-"""Exception hierarchy. Messages must not contain passwords or tokens."""
+"""Exception hierarchy. Messages must not contain passwords, tokens or device ids."""
 
 
 class MyWhooshError(Exception):
@@ -9,12 +9,16 @@ class AuthenticationError(MyWhooshError):
     """Login failed or the stored token was rejected."""
 
 
+class DeviceTrustError(AuthenticationError):
+    """Login needs the device to be approved by email."""
+
+
 class SessionBusyError(MyWhooshError):
     """The account already has an open session."""
 
 
-class TokenStoreError(MyWhooshError):
-    """The token could not be read or written."""
+class SessionStoreError(MyWhooshError):
+    """The session could not be read or written."""
 
 
 class APIError(MyWhooshError):
