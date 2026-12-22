@@ -13,7 +13,7 @@ The [MyWhoosh terms](https://mywhoosh.com/terms-and-conditions/) prohibit extrac
 
 Tested by the maintainer against the live service.
 
-Until 1.0, incompatible changes go out in minor versions and are marked in the changelog.
+Until 1.0, a minor version can contain incompatible changes. Read the changelog before upgrading.
 
 ## Installation
 
