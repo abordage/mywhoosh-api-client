@@ -3,6 +3,7 @@
 import math
 import re
 from datetime import timedelta
+from typing import ClassVar
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -12,7 +13,7 @@ _DURATION = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)(?:\.(\d+))?$")
 class LoginResult(BaseModel):
     """Successful login. Tokens stay in the session store."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     whoosh_id: str | None = None
 
@@ -36,7 +37,9 @@ class Activity(BaseModel):
     the server and may differ from the duration shown in the app.
     """
 
-    model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        frozen=True, extra="ignore", populate_by_name=True
+    )
 
     id: str = Field(min_length=1, repr=False)
     title: str | None = Field(default=None, repr=False)
@@ -89,7 +92,7 @@ class Activity(BaseModel):
 class ActivityPage(BaseModel):
     """One page of activities. Page counters are absent when the server omitted them."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     activities: tuple[Activity, ...]
     current_page: int | None = None

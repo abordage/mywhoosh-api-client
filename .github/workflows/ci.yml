@@ -78,14 +78,14 @@ jobs:
         with:
           enable-cache: true
       - run: uv build
-      - run: uvx twine check --strict dist/*
-      - run: uvx check-wheel-contents dist/*.whl
+      - run: uv run --locked --only-group ci twine check --strict dist/*
+      - run: uv run --locked --only-group ci check-wheel-contents dist/*.whl
       - name: Check sdist includes tests and wheel does not
         run: |
           tar -tzf dist/*.tar.gz > sdist-contents.txt
           grep -q '/tests/[^/]*\.py$' sdist-contents.txt
           grep -q '/CHANGELOG.md$' sdist-contents.txt
-          if unzip -Z1 dist/*.whl | grep -q '^tests/'; then
+          if unzip -Z1 dist/*.whl | grep '^tests/' >/dev/null; then
             echo "wheel must not contain tests"
             exit 1
           fi
@@ -118,3 +118,48 @@ jobs:
           python-version: "3.13"
       - run: uv sync --locked --python 3.13
       - run: uv run --python 3.13 pytest
+
+  verifytypes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - name: Require a complete public type interface
+        run: uv run --locked --no-editable --python 3.13 pyright --verifytypes mywhoosh_api_client --ignoreexternal
+
+  zizmor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --locked --only-group ci zizmor .
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  actionlint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        run: |
+          curl -fsSL -o actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" \
+            | sha256sum -c
+          tar -xzf actionlint.tar.gz actionlint
+          sudo install -m 0755 actionlint /usr/local/bin/actionlint
+      - name: Require shellcheck
+        run: shellcheck --version
+      - run: actionlint
