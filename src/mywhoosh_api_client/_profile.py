@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import math
 from datetime import date, timedelta
 
@@ -10,6 +12,9 @@ from mywhoosh_api_client._models import BestPower, Gender, PowerPassport, Profil
 
 PROFILE_PATH = "/http-service/v1/player/player-data"
 PROFILE_ACTION = 1052
+PROFILE_WRITE_ACTION = 1051
+_PROFILE_TOP_LEVEL = frozenset({"PlayerDataStruct", "PlayerGameData"})
+_UPDATE_TOLERANCE = 0.001
 
 _BEST_POWER = (
     ("BestPower5Second", "seconds_5"),
@@ -188,3 +193,90 @@ def _birth_date(personal: dict[str, object]) -> date | None:
     if parsed is None:
         raise ResponseError("profile response is incomplete: birth_date")
     return parsed
+
+
+def require_writable_profile(payload: dict[str, object]) -> None:
+    """Reject a profile body that cannot be written back without losing keys."""
+    if set(payload) != _PROFILE_TOP_LEVEL:
+        raise ResponseError("profile response is incomplete: top-level keys")
+    if not isinstance(payload.get("PlayerDataStruct"), dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if not isinstance(payload.get("PlayerGameData"), dict):
+        raise ResponseError("profile response is incomplete: PlayerGameData")
+
+
+def profile_already_matches(
+    profile: Profile,
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> bool:
+    """Return whether the requested fields already match within the write tolerance."""
+    return (
+        unconfirmed_field(profile, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
+        is None
+    )
+
+
+def unconfirmed_field(
+    profile: Profile,
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> str | None:
+    """Return the first requested field that the confirmed profile does not match."""
+    checks = (
+        ("ftp_watts", ftp_watts, profile.ftp_watts),
+        ("weight_kg", weight_kg, profile.weight_kg),
+        ("height_cm", height_cm, profile.height_cm),
+    )
+    for name, expected, actual in checks:
+        if expected is None:
+            continue
+        if actual is None or abs(actual - expected) > _UPDATE_TOLERANCE:
+            return name
+    return None
+
+
+def changed_profile_payload(
+    payload: dict[str, object],
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> dict[str, object]:
+    """Copy the raw profile and change only the requested fields."""
+    changed = copy.deepcopy(payload)
+    data = changed["PlayerDataStruct"]
+    if not isinstance(data, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    profile = data.get("PlayerProfileStruct")
+    personal = data.get("PlayerPersonalStruct")
+    if not isinstance(profile, dict) or not isinstance(personal, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if weight_kg is not None:
+        profile["Weight"] = weight_kg
+    if height_cm is not None:
+        profile["HeightCm"] = height_cm
+    if ftp_watts is not None:
+        personal["FtpPlayer"] = ftp_watts
+    return changed
+
+
+def player_data_text(payload: dict[str, object]) -> str:
+    """Serialize the two profile objects for the write body."""
+    body = {
+        "PlayerDataStruct": payload["PlayerDataStruct"],
+        "PlayerGameData": payload["PlayerGameData"],
+    }
+    encoded: str | None = None
+    failed = False
+    try:
+        encoded = json.dumps(body, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        failed = True
+    if failed or encoded is None:
+        raise ResponseError("profile update body is not valid JSON") from None
+    return encoded
