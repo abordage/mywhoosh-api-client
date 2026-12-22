@@ -169,14 +169,15 @@ class PowerPassport(BaseModel):
 class ProfileTotals(BaseModel):
     """Lifetime totals from the profile.
 
-    Zero stays zero. ``ride_time`` is the server value in seconds.
-    ``elevation_m`` is metres. ``calories_kcal`` is kilocalories. Distance is
-    not included: a live comparison with the activity list did not confirm
-    the unit. All fields are omitted from ``repr``.
+    Zero stays zero. ``distance_km`` is kilometres. ``ride_time`` is a
+    ``timedelta`` built from the server value in seconds. ``elevation_m`` is
+    metres. ``calories_kcal`` is kilocalories. All fields are omitted from
+    ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
+    distance_km: float | None = Field(default=None, repr=False)
     ride_time: timedelta | None = Field(default=None, repr=False)
     elevation_m: float | None = Field(default=None, repr=False)
     calories_kcal: float | None = Field(default=None, repr=False)
@@ -191,10 +192,9 @@ class Profile(BaseModel):
     Weight is kilograms, height is centimetres, FTP and power are watts, and
     heart rate is beats per minute. For weight, height, FTP, power and heart
     rate, zero is ``None``. Totals and progress keep zero. A missing key or
-    ``null`` is ``None``. An empty name or category is ``None``. A category
-    that contains only digits is ``None``. Birth date comes from the personal
-    structure. Missing parts or zeros become ``None``. An impossible date
-    raises ``ResponseError``. All personal fields are omitted from ``repr``.
+    ``null`` is ``None``. An empty name is ``None``. Birth date comes from the
+    personal structure. Missing parts or zeros become ``None``. An impossible
+    date raises ``ResponseError``. All personal fields are omitted from ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
@@ -206,7 +206,6 @@ class Profile(BaseModel):
     max_heart_rate_bpm: float | None = Field(default=None, repr=False)
     first_name: str | None = Field(default=None, repr=False)
     last_name: str | None = Field(default=None, repr=False)
-    category_name: str | None = Field(default=None, repr=False)
     birth_date: date | None = Field(default=None, repr=False)
     gender: Gender | None = Field(default=None, repr=False)
     level: int | None = Field(default=None, repr=False)

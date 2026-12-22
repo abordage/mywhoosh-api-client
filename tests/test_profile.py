@@ -54,7 +54,6 @@ def _profile_body(**overrides: object) -> dict[str, object]:
         "Gender": 0,
         "PlayerFirstName": FIRST_NAME,
         "PlayerLastName": LAST_NAME,
-        "CategoryName": "Sport",
     }
     personal: dict[str, object] = {
         "FtpPlayer": FTP,
@@ -69,6 +68,7 @@ def _profile_body(**overrides: object) -> dict[str, object]:
         "BestPower20Minute": 300,
         "BestPower30Minute": 280.0,
         "BestPower60Minute": 0.0,
+        "TotalKilometers": 12.5,
         "TotalRideTime": 3600.0,
         "TotalElevation": 50.0,
         "TotalCaloriesBurn": 400.0,
@@ -124,7 +124,6 @@ def test_get_profile_reads_confirmed_fields() -> None:
     assert profile.max_heart_rate_bpm == 180.0
     assert profile.first_name == FIRST_NAME
     assert profile.last_name == LAST_NAME
-    assert profile.category_name == "Sport"
     assert profile.birth_date == date(1990, 3, 2)
     assert profile.gender is Gender.MALE
     assert profile.level == 4
@@ -134,6 +133,7 @@ def test_get_profile_reads_confirmed_fields() -> None:
     assert profile.best_power.seconds_5 == 900.0
     assert profile.best_power.minutes_60 is None
     assert profile.power_passport.seconds_6 == 850.0
+    assert profile.totals.distance_km == 12.5
     assert profile.totals.ride_time == timedelta(seconds=3600)
     assert profile.totals.elevation_m == 50.0
     assert profile.totals.calories_kcal == 400.0
@@ -171,7 +171,6 @@ def test_missing_and_null_optional_fields_are_none() -> None:
     profile["Weight"] = None
     profile.pop("HeightCm")
     profile["PlayerFirstName"] = ""
-    profile["CategoryName"] = ""
     profile["Gender"] = None
     personal["FtpPlayer"] = 0
     personal["MaxHeartRate"] = 0
@@ -189,7 +188,6 @@ def test_missing_and_null_optional_fields_are_none() -> None:
     assert result.weight_kg is None
     assert result.height_cm is None
     assert result.first_name is None
-    assert result.category_name is None
     assert result.gender is None
     assert result.ftp_watts is None
     assert result.max_heart_rate_bpm is None
@@ -279,6 +277,7 @@ def test_invalid_field_raises_response_error_without_values(
     assert FIRST_NAME not in text
     assert "72.5" not in text
     assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 
@@ -300,6 +299,7 @@ def test_impossible_birth_date_raises_response_error() -> None:
         client.get_profile()
     assert "31" not in str(caught.value)
     assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 
@@ -350,23 +350,6 @@ def test_missing_gender_is_none() -> None:
     http_client.close()
 
 
-def test_digit_category_is_none() -> None:
-    body = _profile_body()
-    data = body["PlayerDataStruct"]
-    assert isinstance(data, dict)
-    profile = data["PlayerProfileStruct"]
-    assert isinstance(profile, dict)
-    profile["CategoryName"] = "12"
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=body)
-
-    client, http_client, _store = _client(handler)
-    assert client.get_profile().category_name is None
-    client.close()
-    http_client.close()
-
-
 def test_missing_whoosh_id_does_not_send_a_request() -> None:
     calls = {"count": 0}
 
@@ -379,6 +362,37 @@ def test_missing_whoosh_id_does_not_send_a_request() -> None:
         client.get_profile()
     assert "log in again" in str(caught.value)
     assert calls["count"] == 0
+    client.close()
+    http_client.close()
+
+
+def test_http_401_without_reauth_raises_authentication_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.get_profile()
+    client.close()
+    http_client.close()
+
+
+def test_second_401_after_reauth_raises_authentication_error() -> None:
+    calls = {"login": 0, "profile": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["profile"] += 1
+        return httpx.Response(401)
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.get_profile()
+    assert calls == {"login": 2, "profile": 2}
     client.close()
     http_client.close()
 
@@ -401,6 +415,66 @@ def test_http_401_with_reauth_logs_in_once_more() -> None:
     profile = client.get_profile()
     assert profile.ftp_watts == FTP
     assert calls == {"login": 2, "profile": 2}
+    client.close()
+    http_client.close()
+
+
+def test_invalid_passport_type_raises_response_error() -> None:
+    body = _profile_body()
+    data = body["PlayerDataStruct"]
+    assert isinstance(data, dict)
+    personal = data["PlayerPersonalStruct"]
+    assert isinstance(personal, dict)
+    personal["AlltimePowerpassport"] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="power_passport") as caught:
+        client.get_profile()
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize("field", ["DobDayId", "DobMonthId", "DobYearId"])
+@pytest.mark.parametrize("value", [10**12, 10**30])
+def test_huge_birth_date_part_raises_response_error(field: str, value: int) -> None:
+    body = _profile_body()
+    data = body["PlayerDataStruct"]
+    assert isinstance(data, dict)
+    personal = data["PlayerPersonalStruct"]
+    assert isinstance(personal, dict)
+    personal[field] = value
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="birth_date") as caught:
+        client.get_profile()
+    assert str(value) not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    client.close()
+    http_client.close()
+
+
+def test_missing_birth_date_part_is_none() -> None:
+    body = _profile_body()
+    data = body["PlayerDataStruct"]
+    assert isinstance(data, dict)
+    personal = data["PlayerPersonalStruct"]
+    assert isinstance(personal, dict)
+    personal.pop("DobMonthId")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    client, http_client, _store = _client(handler)
+    assert client.get_profile().birth_date is None
     client.close()
     http_client.close()
 

@@ -26,7 +26,9 @@ value reported by the server and may differ from the duration shown in the
 app. A live download of one activity returned a FIT file. A live read of
 every page used the server page counters; the server chose the page size
 and ignored `limit`. A live profile read on 2026-12-22 confirmed the path,
-the read action and the field units that `get_profile` returns.
+the read action and the field units that `get_profile` returns. Lifetime
+distance in kilometres was confirmed by comparing profile speed with the
+activity list.
 
 ## Requirements
 
@@ -121,17 +123,30 @@ the FIT header size and the declared length. It does not verify the CRC.
 A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
 
 `get_profile` returns `Profile`. The session must contain `whoosh_id`. The
-request is `POST` with read action 1052. Weight is kilograms, height is
-centimetres, FTP and power are watts, heart rate is beats per minute. For
-those measures zero is `None`. Totals and progress keep zero. `ride_time`
-is seconds. `elevation_m` is metres. `calories_kcal` is kilocalories.
-Lifetime distance is not returned: a live comparison with the activity list
-did not confirm the unit. `gender` maps code 0 to male and code 1 to female.
-Code 0 was confirmed on one live account on 2026-12-22. Code 1 comes from
-published registration notes. Any other integer is `unknown`. An empty name
-or category is `None`. Birth date comes from the personal structure. Missing
-parts or zeros become `None`. An impossible date raises `ResponseError`.
-Personal fields are omitted from `repr`.
+request is `POST` with read action 1052.
+
+```python
+profile = client.get_profile()
+print(profile.ftp_watts, profile.best_power.minutes_20, profile.totals.ride_time)
+```
+
+| Field | Unit | Zero |
+| --- | --- | --- |
+| `weight_kg`, `height_cm`, `ftp_watts` | kg, cm, W | `None` |
+| `max_power_watts`, `best_power.*`, `power_passport.*` | W | `None` |
+| `max_heart_rate_bpm` | bpm | `None` |
+| `totals.distance_km` | km | stays 0 |
+| `totals.ride_time` | `timedelta` from server seconds | stays 0 |
+| `totals.elevation_m` | m | stays 0 |
+| `totals.calories_kcal` | kcal | stays 0 |
+| `level`, `xp`, `coins`, `gems` | count | stays 0 |
+
+`gender` maps code 0 to male and code 1 to female. Code 0 was confirmed on
+one live account on 2026-12-22. Code 1 comes from published registration
+notes. Any other integer is `unknown`. An empty name is `None`. Birth date
+comes from the personal structure. Missing parts or zeros become `None`. An
+impossible date raises `ResponseError`. Personal fields are omitted from
+`repr`.
 
 `httpx` writes the request address at INFO. A signed file address can then
 appear in the application log. The library does not change that logger.

@@ -370,8 +370,6 @@ class Client:
                 raise AuthenticationError("token was rejected") from None
 
     def _read_profile(self, body: dict[str, object]) -> Profile:
-        if body.get("Action") != PROFILE_ACTION:
-            raise ResponseError("profile read action is not allowed")
         response = self._request(
             "POST",
             PROFILE_PATH,

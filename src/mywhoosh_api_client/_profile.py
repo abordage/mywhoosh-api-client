@@ -53,7 +53,6 @@ def parse_profile(payload: dict[str, object]) -> Profile:
         max_heart_rate_bpm=_measure(personal, "MaxHeartRate", "max_heart_rate_bpm"),
         first_name=_text(profile, "PlayerFirstName", "first_name"),
         last_name=_text(profile, "PlayerLastName", "last_name"),
-        category_name=_category(profile),
         birth_date=_birth_date(personal),
         gender=_gender(profile),
         level=_count(personal, "PlayerLevel", "level"),
@@ -73,6 +72,7 @@ def parse_profile(payload: dict[str, object]) -> Profile:
             }
         ),
         totals=ProfileTotals(
+            distance_km=_total(personal, "TotalKilometers", "totals.distance_km"),
             ride_time=_ride_time(personal),
             elevation_m=_total(personal, "TotalElevation", "totals.elevation_m"),
             calories_kcal=_total(personal, "TotalCaloriesBurn", "totals.calories_kcal"),
@@ -87,11 +87,12 @@ def _missing(container: dict[str, object], key: str) -> bool:
 def _number(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ResponseError(f"profile response is incomplete: {name}")
+    number: float | None = None
     try:
         number = float(value)
     except OverflowError:
-        raise ResponseError(f"profile response is incomplete: {name}") from None
-    if not math.isfinite(number) or number < 0:
+        number = None
+    if number is None or not math.isfinite(number) or number < 0:
         raise ResponseError(f"profile response is incomplete: {name}")
     return number
 
@@ -115,10 +116,14 @@ def _ride_time(personal: dict[str, object]) -> timedelta | None:
     if _missing(personal, "TotalRideTime"):
         return None
     seconds = _number(personal["TotalRideTime"], "totals.ride_time")
+    duration: timedelta | None = None
     try:
-        return timedelta(seconds=seconds)
+        duration = timedelta(seconds=seconds)
     except OverflowError:
-        raise ResponseError("profile response is incomplete: totals.ride_time") from None
+        duration = None
+    if duration is None:
+        raise ResponseError("profile response is incomplete: totals.ride_time")
+    return duration
 
 
 def _text(container: dict[str, object], key: str, name: str) -> str | None:
@@ -128,13 +133,6 @@ def _text(container: dict[str, object], key: str, name: str) -> str | None:
     if not isinstance(value, str):
         raise ResponseError(f"profile response is incomplete: {name}")
     if value == "":
-        return None
-    return value
-
-
-def _category(profile: dict[str, object]) -> str | None:
-    value = _text(profile, "CategoryName", "category_name")
-    if value is None or value.isdigit():
         return None
     return value
 
@@ -179,7 +177,11 @@ def _birth_date(personal: dict[str, object]) -> date | None:
             raise ResponseError(f"profile response is incomplete: {name}")
         parts.append(value)
     day, month, year = parts
+    parsed: date | None = None
     try:
-        return date(year, month, day)
-    except ValueError:
-        raise ResponseError("profile response is incomplete: birth_date") from None
+        parsed = date(year, month, day)
+    except (OverflowError, ValueError):
+        parsed = None
+    if parsed is None:
+        raise ResponseError("profile response is incomplete: birth_date")
+    return parsed
