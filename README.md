@@ -16,8 +16,7 @@ you choose to run a command.
 ## Status
 
 This revision can log in and log out. Account methods are not implemented yet.
-A live login was refused until the device is approved by email. A successful
-login is not verified yet.
+A live login succeeded after the device was approved by email.
 
 ## Requirements
 
@@ -35,9 +34,11 @@ uv sync --locked
 ## Usage
 
 The caller passes the password. The library does not search the environment or
-the keychain for it. `platform` is omitted unless the caller sets it. The
-default is not `Android`. Passing `platform="Android"` makes the client present
-itself as the official Android app.
+the keychain for it. `platform` defaults to `Android`. `device_name` defaults
+to `mywhoosh-api-client`. The login is visible in the confirmation email and
+the device list as `mywhoosh-api-client` with Platform Android. An application
+can prepend its product to the User-Agent with
+`user_agent_product="wattkeeper/0.3"`.
 
 ```python
 from pathlib import Path
@@ -56,10 +57,11 @@ with Client(session_store=store) as client:
     client.logout()
 ```
 
-A new device id is saved before the login request. MyWhoosh then sends an
-email to approve that device. After approval, log in again with the same
-session store. Later runs need a persistent `SessionStore`; the default store
-keeps the device id only in memory.
+A new device id is saved before the login request. The first login requires
+email confirmation of that device. After approval, log in again with the same
+session store. An account allows at most 5 devices. Without a persistent
+`SessionStore` each run is a new device and a new confirmation email. The
+default store keeps the device id only in memory.
 
 The session file holds a format version, the device id and the access token.
 Keep it as carefully as a password: after the device is approved, the password

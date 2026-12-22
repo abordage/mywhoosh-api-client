@@ -39,7 +39,36 @@ def test_success_sets_user_agent() -> None:
     assert response.status_code == 200
     assert response.content == b"ok"
     assert seen["user_agent"].startswith("mywhoosh-api-client/")
+    assert "(+https://github.com/abordage/mywhoosh-api-client)" in seen["user_agent"]
     assert seen["url"] == "https://example.test/ping"
+
+
+def test_user_agent_product_is_prepended() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["user_agent"] = request.headers["User-Agent"]
+        return httpx.Response(200, content=b"ok")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
+    client = Client(
+        base_url=BASE_URL,
+        http_client=http_client,
+        user_agent_product="wattkeeper/0.3",
+    )
+    client._request("GET", "/ping")
+    assert seen["user_agent"].startswith("wattkeeper/0.3 mywhoosh-api-client/")
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "product",
+    ["wattkeeper", "wattkeeper/", "/0.3", "wattkeeper/0.3 extra", " wattkeeper/0.3"],
+)
+def test_user_agent_product_must_be_token_slash_version(product: str) -> None:
+    with pytest.raises(ValueError, match="user_agent_product"):
+        Client(base_url=BASE_URL, user_agent_product=product)
 
 
 def test_default_base_url_is_the_public_api() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -19,6 +20,17 @@ MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT_SECONDS = 60.0
 BACKOFF_BASE_SECONDS = 0.5
 RETRY_ON_UNAVAILABLE = frozenset({"GET", "PUT", "DELETE"})
+_PRODUCT = (
+    r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+/"
+    r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
+)
+_PRODUCT_RE = re.compile(rf"^{_PRODUCT}$")
+
+
+def validate_user_agent_product(product: str) -> None:
+    """Reject a product that is not ``token/version``."""
+    if product.strip() != product or _PRODUCT_RE.fullmatch(product) is None:
+        raise ValueError("user_agent_product must be token/version")
 
 
 class _RetryLimitError(Exception):
@@ -35,11 +47,14 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _user_agent() -> str:
-    return (
+def _user_agent(product: str | None = None) -> str:
+    library = (
         f"mywhoosh-api-client/{version('mywhoosh-api-client')} "
         "(+https://github.com/abordage/mywhoosh-api-client)"
     )
+    if product is None:
+        return library
+    return f"{product} {library}"
 
 
 def _log_path(url: str) -> str:
@@ -98,12 +113,13 @@ def send(
     content: bytes | str | None,
     json: object | None,
     timeout: httpx.Timeout | float,
+    user_agent_product: str | None = None,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
-    request_headers["User-Agent"] = _user_agent()
+    request_headers["User-Agent"] = _user_agent(user_agent_product)
     path = _log_path(url)
     waited = 0.0
     for attempt in range(1, MAX_ATTEMPTS + 1):
