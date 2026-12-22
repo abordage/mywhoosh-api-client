@@ -5,6 +5,12 @@
 `get_profile` returns `Profile`. The session must contain `whoosh_id`. The
 request is `POST` with read action 1052.
 
+An invalid token on a profile call returns HTTP 426. Without
+`reauth_on_401` the caller sees `APIError` with `status_code` 426, not
+`AuthenticationError`. Log in again, or enable `reauth_on_401`. The README
+example catches `AuthenticationError` around `list_activities` and does not
+catch this 426.
+
 ```python
 profile = client.get_profile()
 print(profile.ftp_watts, profile.best_power.minutes_20, profile.totals.ride_time)
@@ -78,4 +84,4 @@ raises `ResponseError` with `profile update was not confirmed` and the field
 name.
 
 Live checks of the profile read and write are listed in
-[live verification](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/live-verification.md).
+[live verification](live-verification.md).

@@ -2,10 +2,30 @@
 
 ## List
 
-`list_activities` returns one page, newest first.
+`list_activities` returns one page, newest first. `page` defaults to 1.
+`limit` defaults to 20 and is sent to the server. The server chooses the page
+size and does not use `limit`.
 
-The server chooses the page size. A page after the last page raises
-`ResponseError`, not an empty list.
+A page after the last page raises `ResponseError`, not an empty list.
+
+## Fields
+
+| Field | Unit | `None` when |
+| --- | --- | --- |
+| `Activity.id` | identifier | never |
+| `Activity.title` | text | missing |
+| `Activity.type` | text | missing |
+| `Activity.sport_type` | text | missing |
+| `Activity.route_name` | text | missing |
+| `Activity.started_at` | datetime | missing |
+| `Activity.created_at` | datetime | missing |
+| `Activity.distance_km` | km | missing |
+| `Activity.duration` | `timedelta` | missing |
+| `Activity.activity_file_id` | identifier | missing or empty |
+| `ActivityPage.activities` | tuple | never |
+| `ActivityPage.current_page` | count | omitted by the server |
+| `ActivityPage.total_pages` | count | omitted by the server |
+| `ActivityPage.total_count` | count | omitted by the server |
 
 `distance_km` is kilometres. `duration` is the value reported by the server
 and may differ from the duration shown in the official app.
@@ -18,6 +38,9 @@ the caller reads further. The whole list is `list(client.iter_activities())`.
 The first request is sent on the first `next()`. Reading stops when the
 requested page is greater than or equal to `total_pages`, or when a page is
 empty. A repeated `id` is skipped.
+
+A non-empty page without `total_pages`, or with a `current_page` that does not
+match the requested page, raises `ResponseError`.
 
 If an activity is deleted while reading, a record can be skipped or the next
 request can raise `ResponseError`. Start the read again in that case.
@@ -49,4 +72,4 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 ```
 
 Live checks of the activity list and FIT download are listed in
-[live verification](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/live-verification.md).
+[live verification](live-verification.md).

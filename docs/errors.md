@@ -4,19 +4,24 @@
 
 | Exception | When it is raised | What the caller should do |
 | --- | --- | --- |
-| `AuthenticationError` | Login failed, or the stored token was rejected | Log in again with the official app closed |
+| `AuthenticationError` | Login failed, the stored token was rejected with HTTP 401, or the session has no token or `whoosh_id` | Log in again with the official app closed |
 | `DeviceTrustError` | The device must be approved by email | Approve the device from the email, then log in again with the same store |
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
-| `APIError` | The server returned an unsuccessful HTTP status | Inspect `status_code`. For profile write, read the profile again if the outcome is unknown |
-| `RateLimitError` | HTTP 429 continued past the retry limit | Wait for `retry_after`, then retry the read |
-| `TransportError` | Timeout or a dropped connection | Retry a read. After `update_profile`, read the profile again |
+| `APIError` | The server returned an unsuccessful HTTP status. A rejected profile token without `reauth_on_401` is HTTP 426 | Inspect `status_code`. For HTTP 426 on a profile call, log in again or enable `reauth_on_401`. For a profile write, read the profile again if the outcome is unknown |
+| `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on the profile `PUT`, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. After `update_profile`, read the profile again |
+| `TransportError` | Timeout, a dropped connection, or a call on a closed client | Open a new client if this one is closed. Retry a read. After `update_profile`, read the profile again |
 | `ResponseError` | The body could not be parsed, or a profile update was not confirmed | Do not retry blindly. Read the profile again after a write |
 | `ValueError` | A public argument is invalid | Fix the argument. The message names the argument and does not include the value |
 
 `DeviceTrustError` and `SessionBusyError` are subclasses of
 `AuthenticationError`. `RateLimitError` is a subclass of `APIError`. All of
 these except `ValueError` are subclasses of `MyWhooshError`.
+
+`retry_after` on `RateLimitError` may be `None`.
+
+The README example catches `AuthenticationError` around `list_activities`.
+That does not catch HTTP 426 from `get_profile` or `update_profile`.
 
 ## Retries
 
@@ -26,12 +31,12 @@ The HTTP method does not choose retries. Each operation has its own rule.
 | --- | --- |
 | `login` | HTTP 429 only, up to 3 attempts |
 | `list_activities`, `iter_activities`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
-| FIT file `GET` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
+| `download_fit` address request and FIT file `GET` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | Profile `PUT` | Exactly one send |
 
-A wait longer than 60 seconds is not taken. `Retry-After` is honoured when it
-fits that limit.
+The 60 second limit is the sum of waits across all attempts of one request,
+not the length of one wait. `Retry-After` is honoured when the sum still fits
+that limit.
 
 On HTTP 401 the client does not log in again unless `reauth_on_401=True`.
-Details are in
-[sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md).
+Details are in [sessions](sessions.md).

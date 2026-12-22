@@ -40,7 +40,6 @@ Checks below used one account. A single check is not a guarantee.
 
 ## Not checked
 
-- Other account methods are not implemented yet.
 - How many sessions an account allows is not verified.
 - A login during a ride or from another device is not verified.
 - A server logout path is not called until a live check finds one.

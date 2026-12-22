@@ -68,7 +68,7 @@ with Client(session_store=store, device_name="my-app") as client:
 | Method | Does | Changes account data | Details |
 | --- | --- | --- | --- |
 | `login` | Logs in and stores the token | Registers this device on the first login | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
-| `logout` | Clears the stored token and `whoosh_id` | No server logout | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
+| `logout` | Clears the stored token and `whoosh_id` in the local session only | No | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
 | `has_access_token` | Reports whether a token is stored | No | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
 | `list_activities` | Returns one page of activities | No | [Activities](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md) |
 | `iter_activities` | Yields every activity | No | [Activities](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md) |
@@ -86,7 +86,6 @@ with Client(session_store=store, device_name="my-app") as client:
 - [Security](https://github.com/abordage/mywhoosh-api-client/blob/main/SECURITY.md)
 - [Contributing](https://github.com/abordage/mywhoosh-api-client/blob/main/CONTRIBUTING.md)
 - [Changelog](https://github.com/abordage/mywhoosh-api-client/blob/main/CHANGELOG.md)
-- [License](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
 ## Credits
 

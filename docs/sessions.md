@@ -52,8 +52,8 @@ A new device id is saved before the login request. The first login requires
 email confirmation of that device. After approval, log in again with the same
 session store.
 
-Keep that session and do not log in before every request. A later login with
-the saved device id succeeded without another confirmation email.
+Keep that session and do not log in before every request. A saved device id
+does not need another confirmation email.
 
 An account allows at most 5 devices. Without a persistent `SessionStore` each
 run is a new device and a new confirmation email. The default store keeps the
@@ -64,7 +64,8 @@ The session file holds a format version, the device id, the access token and
 
 `download_fit`, `get_profile` and `update_profile` need `whoosh_id`. A custom
 `SessionStore` must save that field. If it is missing, log in again with a
-store that keeps `whoosh_id`.
+store that keeps `whoosh_id`. A missing token or `whoosh_id` raises
+`AuthenticationError`.
 
 On POSIX the session file is written with mode `0600`, and a file that is
 readable by group or others is refused. On Windows those mode bits are not
@@ -94,12 +95,8 @@ to logs or to `repr`.
 the session store and is not a field of that result.
 
 A response that is not JSON, is not an object, or does not match the login
-model raises `ResponseError`.
-
-`DeviceTrustError` means the device must be approved by email. It is a subclass
-of `AuthenticationError`. `SessionBusyError` means the account already has an
-open session. It is a subclass of `AuthenticationError`. Any other explicit
-login refusal or a rejected token raises `AuthenticationError`.
+model raises `ResponseError`. Login refusals are listed in
+[errors](errors.md).
 
 ## Logout
 
@@ -118,7 +115,9 @@ With the official app open, a re-login is refused. A missing `whoosh_id` does
 not trigger that re-login.
 
 `get_profile` and `update_profile` also treat HTTP 426 as a rejected token.
-Other methods do not.
+Without `reauth_on_401` that rejection is `APIError` with `status_code` 426,
+not `AuthenticationError`. Other methods do not treat 426 as a rejected token.
+See [profile](profile.md).
 
 ## Official app
 
@@ -126,4 +125,4 @@ Log in once with the official app closed and keep the session. Close the app
 before logging in with this client.
 
 Live checks of the official app are listed in
-[live verification](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/live-verification.md).
+[live verification](live-verification.md).
