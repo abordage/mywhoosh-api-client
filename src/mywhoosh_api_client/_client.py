@@ -203,8 +203,8 @@ class Client:
         account on 2026-12-22; female comes from published registration notes.
         On 2026-12-22 an invalid token returned HTTP 426 for this read.
         A rejected token raises ``AuthenticationError``. The HTTP status stays
-        on ``__cause__``. If the same status returns after a new login, the
-        error is ``APIError``.
+        on ``__cause__``. With ``reauth_on_401``, HTTP 426 again after the
+        automatic login raises ``APIError``.
         """
         with self._lock:
             self._require_ready(token=True)
@@ -236,9 +236,9 @@ class Client:
         unknown: read the profile again. An explicit HTTP 401 or 426 on the
         ``PUT`` can trigger one new login and one retry when ``reauth_on_401``
         is on. A rejected token raises ``AuthenticationError``. The HTTP
-        status stays on ``__cause__``. If the same status returns after a new
-        login, the error is ``APIError``. A failed confirming read still raises
-        ``ResponseError``.
+        status stays on ``__cause__``. With ``reauth_on_401``, HTTP 426 again
+        after the automatic login raises ``APIError``. A failed confirming
+        read still raises ``ResponseError``.
         """
         changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
         with self._lock:
@@ -407,19 +407,14 @@ class Client:
         try:
             return operation()
         except TokenRejectedError as exc:
-            rejected = exc
-        retried = False
+            error, cause = exc.error, exc.__cause__
         if self._credentials is not None:
             self._login(*self._credentials)
-            retried = True
             try:
                 return operation()
             except TokenRejectedError as exc:
-                rejected = exc
-        error = rejected.retry_error if retried else rejected.error
-        if error is rejected.__cause__:
-            raise error from None
-        raise error from rejected.__cause__
+                error, cause = exc.retry_error, exc.__cause__
+        raise error from (None if cause is error else cause)
 
     def _session_with_whoosh_id(self) -> tuple[Session, str]:
         session = self._session_store.load()
