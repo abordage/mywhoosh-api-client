@@ -5,6 +5,15 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.3.0 (2026-12-22)
+
+### Features
+
+- Iterate all activities across server pages
+  ([#26](https://github.com/abordage/mywhoosh-api-client/pull/26),
+  [`f324a39`](https://github.com/abordage/mywhoosh-api-client/commit/f324a399402401a11d9e262222a3a6c0d029c5af))
+
+
 ## v0.2.0 (2026-12-22)
 
 ### Bug Fixes
