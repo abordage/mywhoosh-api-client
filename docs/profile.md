@@ -6,8 +6,8 @@
 request is `POST` with read action 1052.
 
 An invalid token on a profile call returns HTTP 426. The caller sees
-`AuthenticationError`. The HTTP status stays on `__cause__`. If HTTP 426
-returns again right after a new login, the error is `APIError`.
+`AuthenticationError`. The HTTP status stays on `__cause__`. With
+`reauth_on_401`, HTTP 426 again after the automatic login raises `APIError`.
 
 ```python
 profile = client.get_profile()

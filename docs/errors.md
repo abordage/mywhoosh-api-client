@@ -8,7 +8,7 @@
 | `DeviceTrustError` | The device must be approved by email | Approve the device from the email, then log in again with the same store |
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
-| `APIError` | The server returned an unsuccessful HTTP status. HTTP 426 on login, activities or FIT stays `APIError`. HTTP 426 on a profile call after a new login also stays `APIError` | Inspect `status_code`. For a profile write, read the profile again if the outcome is unknown |
+| `APIError` | The server returned an unsuccessful HTTP status. HTTP 426 on login, activities or FIT stays `APIError`. With `reauth_on_401`, HTTP 426 on a profile call again after the automatic login also stays `APIError` | Inspect `status_code`. For a profile write, read the profile again if the outcome is unknown |
 | `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on the profile `PUT`, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. After `update_profile`, read the profile again |
 | `TransportError` | Timeout, a dropped connection, or a call on a closed client | Open a new client if this one is closed. Retry a read. After `update_profile`, read the profile again |
 | `ResponseError` | The body could not be parsed, or a profile update was not confirmed | Do not retry blindly. Read the profile again after a write |
