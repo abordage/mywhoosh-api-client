@@ -33,9 +33,8 @@ class Activity(BaseModel):
     """One activity. Distance is kilometres. Duration is the server value.
 
     The identifier, title, route, times, distance, duration and file id are
-    omitted from ``repr``. Distance in kilometres was checked against the
-    official app on one activity on 2026-12-22. Duration is the value reported
-    by the server and may differ from the duration shown in the app.
+    omitted from ``repr``. Duration is the value reported by the server and
+    may differ from the duration shown in the official app.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -110,13 +109,7 @@ class ActivityPage(BaseModel):
 
 
 class Gender(StrEnum):
-    """Account gender code.
-
-    On 2026-12-22 code 0 was confirmed on one live account as male. Code 1 as
-    female comes from the registration description in
-    ``mywhoosh-community/mywhoosh-api`` and ``registerUser.ts`` in
-    ``mywhoosh-mcp-server``. Any other integer is ``UNKNOWN``.
-    """
+    """Account gender: male, female, or unknown."""
 
     MALE = "male"
     FEMALE = "female"
@@ -127,8 +120,7 @@ class BestPower(BaseModel):
     """Best recorded power for fixed durations. Values are watts.
 
     A missing value or zero is ``None``. Zero means the server has no record
-    for that duration. The server does not describe the period of these
-    records. All fields are omitted from ``repr``.
+    for that duration. All fields are omitted from ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
@@ -192,9 +184,9 @@ class Profile(BaseModel):
     Weight is kilograms, height is centimetres, FTP and power are watts, and
     heart rate is beats per minute. For weight, height, FTP, power and heart
     rate, zero is ``None``. Totals and progress keep zero. A missing key or
-    ``null`` is ``None``. An empty name is ``None``. Birth date comes from the
-    personal structure. Missing parts or zeros become ``None``. An impossible
-    date raises ``ResponseError``. All personal fields are omitted from ``repr``.
+    ``null`` is ``None``. An empty name is ``None``. A missing or incomplete
+    birth date is ``None``. An impossible date raises ``ResponseError``. All
+    personal fields are omitted from ``repr``.
     ``level`` and ``xp`` are the cycling values. Running and rowing have their
     own level and XP since MyWhoosh 5.8.0:
     https://mywhoosh.com/mywhoosh-5-8-0-more-ways-to-row-more-ways-to-progress/

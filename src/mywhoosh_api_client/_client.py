@@ -67,14 +67,28 @@ class Response:
 
 
 class Client:
-    """Log in to one MyWhoosh account and send requests for that session.
+    """Log in to one MyWhoosh account and call the account API.
 
-    Paths must be relative. An absolute URL is rejected so the token cannot be
-    sent to another host. Redirects are not followed, even when an injected
-    ``http_client`` would follow them. ``platform`` defaults to ``Android``. ``device_name``
-    defaults to ``mywhoosh-api-client``. ``user_agent_prefix`` is an optional
-    ``name/version`` prefix, with an optional contact comment, prepended to the
-    library User-Agent. A User-Agent on an injected ``http_client`` is replaced.
+    The client is synchronous. One request runs at a time.
+
+    Args:
+        http_client: HTTP client to use. ``None`` creates a client that
+            ``close()`` shuts down. An injected client stays open.
+        timeout: Timeout for each request. ``None`` uses 30 seconds, with
+            10 seconds to connect.
+        session_store: Store for the device id, token and ``whoosh_id``.
+            ``None`` keeps the session in memory.
+        platform: Platform name sent at login. Defaults to ``Android``.
+        device_name: Device name shown in the confirmation email and the
+            device list. Defaults to ``mywhoosh-api-client``.
+        user_agent_prefix: Optional ``name/version`` prefix, with an optional
+            contact comment, prepended to the library User-Agent.
+        reauth_on_401: If true, log in once after a rejected token and retry
+            the same call. Works only after ``login()`` in this process.
+
+    Raises:
+        ValueError: ``platform``, ``device_name`` or ``user_agent_prefix`` is
+            invalid.
     """
 
     def __init__(
@@ -129,7 +143,27 @@ class Client:
                 self._http.close()
 
     def login(self, username: str, password: str) -> LoginResult:
-        """Log in and store the access token. The password is not written to logs."""
+        """Log in and store the access token. The password is not written to logs.
+
+        Args:
+            username: Account email.
+            password: Account password. The caller passes it.
+
+        Returns:
+            Login result with ``whoosh_id``. The token stays in the session store.
+
+        Raises:
+            DeviceTrustError: The device must be approved by email.
+            SessionBusyError: The account already has an open session.
+            AuthenticationError: Login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The login body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
         with self._lock:
             self._require_ready()
             result = self._login(username, password)
@@ -137,9 +171,14 @@ class Client:
             return result
 
     def logout(self) -> None:
-        """Clear the stored token and Whoosh id. The device id stays.
+        """Clear the local session token and Whoosh id. The device id stays.
 
-        A server logout path is not called yet.
+        This does not revoke access on the server. To revoke access, remove
+        the device in the MyWhoosh app.
+
+        Raises:
+            TransportError: The client is closed.
+            SessionStoreError: The session could not be read or written.
         """
         with self._lock:
             self._require_ready()
@@ -153,8 +192,12 @@ class Client:
     def has_access_token(self) -> bool:
         """Return whether a non-empty access token is stored.
 
-        This does not check expiry or revocation. The application must still
-        handle ``AuthenticationError`` on a later request.
+        This does not check expiry or revocation. Handle
+        ``AuthenticationError`` on a later request.
+
+        Raises:
+            TransportError: The client is closed.
+            SessionStoreError: The session could not be read.
         """
         with self._lock:
             self._require_ready()
@@ -164,11 +207,29 @@ class Client:
     def list_activities(self, *, page: int = 1, limit: int = 20) -> ActivityPage:
         """Return one page of activities, newest first.
 
-        On 2026-12-22 the server returned the same records for ``limit`` 3, 10,
-        20 and 100, so the server chooses the page size. A page after the last
-        page raises ``ResponseError``. Use ``iter_activities`` to read the full
-        list. ``distance_km`` is kilometres. ``duration`` is the server value
-        and may differ from the duration shown in the official app.
+        ``limit`` is a hint: the server may return a different number of
+        activities. A page after the last page raises ``ResponseError``. Use
+        ``iter_activities`` to read the full list. ``distance_km`` is
+        kilometres. ``duration`` is the server value and may differ from the
+        duration shown in the official app.
+
+        Args:
+            page: Page number, starting at 1.
+            limit: Requested page size. The server may ignore it.
+
+        Returns:
+            One page of activities.
+
+        Raises:
+            ValueError: ``page`` or ``limit`` is not an integer of at least 1.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The activities body could not be parsed.
+            SessionStoreError: The session could not be read or written.
         """
         page = _require_positive_int("page", page)
         limit = _require_positive_int("limit", limit)
@@ -182,7 +243,25 @@ class Client:
         ``activity.activity_file_id`` must be present. The session must contain
         ``whoosh_id``. The file host does not receive the access token. Only the
         FIT header size and the declared length are checked. The CRC is not
-        verified. The returned bytes are the original file.
+        checked. The returned bytes are the original file.
+
+        Args:
+            activity: Activity whose FIT file should be downloaded.
+
+        Returns:
+            Original FIT bytes.
+
+        Raises:
+            ValueError: The activity has no ``activity_file_id``.
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The file address or the FIT body could not be used.
+            SessionStoreError: The session could not be read or written.
         """
         with self._lock:
             self._require_ready(token=True)
@@ -196,15 +275,24 @@ class Client:
 
         The session must contain ``whoosh_id``. A custom ``SessionStore`` must
         save that field. If it is missing, log in again with a store that keeps
-        ``whoosh_id``. The request is ``POST`` with read action 1052. Weight is
-        kilograms, height is centimetres, FTP and power are watts, heart rate
-        is beats per minute. For those measures zero is ``None``. Totals and
-        progress keep zero. ``gender`` uses codes confirmed as male on one live
-        account on 2026-12-22; female comes from published registration notes.
-        On 2026-12-22 an invalid token returned HTTP 426 for this read.
-        A rejected token raises ``AuthenticationError``. The HTTP status stays
-        on ``__cause__``. With ``reauth_on_401``, HTTP 426 again after the
-        automatic login raises ``APIError``.
+        ``whoosh_id``. Weight is kilograms, height is centimetres, FTP and
+        power are watts, heart rate is beats per minute. For those measures
+        zero is ``None``. Totals and progress keep zero. A rejected token
+        raises ``AuthenticationError``.
+
+        Returns:
+            Account profile.
+
+        Raises:
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The profile body could not be parsed.
+            SessionStoreError: The session could not be read or written.
         """
         with self._lock:
             self._require_ready(token=True)
@@ -217,28 +305,44 @@ class Client:
         weight_kg: float | None = None,
         height_cm: float | None = None,
     ) -> Profile:
-        """Write FTP, weight or height and return the confirmed profile.
+        """Write FTP, weight or height and return the profile read back from the server.
 
-        ``None`` leaves a field unchanged. Values must be real: FTP and weight
-        affect the race category, and MyWhoosh rules forbid changing weight or
-        height during a competition. The server accepts the profile only as a
-        whole. Do not call this during a ride or while the official app is
-        open: changes made between the read and the write are lost. Confirmed
-        weight and height (``VerifiedWeight``, ``VerifiedHeight``) are not
-        changed. A live write on 2026-12-22 applied FTP, height and weight and
-        restored the original values.
+        ``None`` leaves a field unchanged. Other profile fields stay unchanged.
+        Values must be real: FTP and weight affect the race category, and
+        MyWhoosh rules forbid changing weight or height during a competition.
+        Do not call this during a ride or while the official app is open:
+        changes made between the read and the write are lost. Weight and
+        height verified by MyWhoosh for racing are not affected.
 
-        The session must contain ``whoosh_id``. The method reads the raw
-        profile, changes only the given fields, sends one ``PUT`` with action
-        1051 and reads the profile again. The ``PUT`` is not retried after a
-        timeout, a dropped connection, HTTP 429 or a 5xx response. After a
-        timeout, a dropped connection or a 5xx response the write outcome is
-        unknown: read the profile again. An explicit HTTP 401 or 426 on the
-        ``PUT`` can trigger one new login and one retry when ``reauth_on_401``
-        is on. A rejected token raises ``AuthenticationError``. The HTTP
-        status stays on ``__cause__``. With ``reauth_on_401``, HTTP 426 again
-        after the automatic login raises ``APIError``. A failed confirming
-        read still raises ``ResponseError``.
+        An update is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
+        once more after a rejected token, because the server did not apply
+        the first one. After ``TransportError`` or a 5xx ``APIError`` it may
+        or may not have been applied: call ``get_profile()`` to check. A
+        rejected token raises ``AuthenticationError``. A failed confirming
+        read raises ``ResponseError``.
+
+        Args:
+            ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
+            weight_kg: New weight in kilograms, or ``None`` to leave it unchanged.
+            height_cm: New height in centimetres, or ``None`` to leave it unchanged.
+
+        Returns:
+            Profile read back from the server after the update.
+
+        Raises:
+            ValueError: No field was given, or a value is not a finite number
+                greater than zero.
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The profile could not be parsed, or the update was
+                not confirmed.
+            SessionStoreError: The session could not be read or written.
         """
         changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
         with self._lock:
@@ -248,17 +352,23 @@ class Client:
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
 
-        The first request is sent on the first ``next()``. A repeated ``id`` is
-        skipped. Reading stops when the requested page is greater than or equal
-        to ``total_pages``, or when a page is empty. The page after the last
-        page is not requested. ``total_pages`` is taken from the latest
-        response. A non-empty page without ``total_pages``, or with a
-        ``current_page`` that does not match the requested page, raises
-        ``ResponseError``. An error on a later page is raised as is; records
-        already yielded stay with the caller. If an activity is deleted while
-        reading, a record can be skipped or the next request can raise
-        ``ResponseError``. The client cannot avoid that skip. Start the read
-        again in that case.
+        Pages are requested as you read. An activity that appears twice is
+        returned once. Incomplete paging data raises ``ResponseError``. If an
+        activity is deleted while reading, a record can be skipped or the next
+        request can raise ``ResponseError``. Start the read again in that case.
+
+        Yields:
+            Each activity, newest first.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: A page could not be parsed, or paging data is incomplete.
+            SessionStoreError: The session could not be read or written.
         """
         seen: set[str] = set()
         page_number = 1
