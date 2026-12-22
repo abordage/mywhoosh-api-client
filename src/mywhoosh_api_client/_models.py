@@ -55,7 +55,10 @@ class Activity(BaseModel):
             return None
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise ValueError("invalid distance")
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            raise ValueError("invalid distance") from None
         if not math.isfinite(number):
             raise ValueError("invalid distance")
         return number
@@ -71,10 +74,13 @@ class Activity(BaseModel):
         if matched is None:
             raise ValueError("invalid duration")
         hours, minutes, seconds, fraction = matched.groups()
-        total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
-        if fraction is None:
-            return timedelta(seconds=total)
-        return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
+        try:
+            total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
+            if fraction is None:
+                return timedelta(seconds=total)
+            return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
+        except OverflowError:
+            raise ValueError("invalid duration") from None
 
     def __repr__(self) -> str:
         return "Activity()"

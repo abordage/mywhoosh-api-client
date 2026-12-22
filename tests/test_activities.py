@@ -437,6 +437,81 @@ def test_invalid_duration_raises_response_error_without_values(duration: object)
     http_client.close()
 
 
+def test_overflowing_distance_raises_response_error_without_values() -> None:
+    digits = "9" * 401
+    body = (
+        '{"error":false,"code":200,"data":{"results":[{"id":"'
+        + ACTIVITY_ID
+        + '","title":"'
+        + TITLE
+        + '","distance":'
+        + digits
+        + "}]}}"
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert digits not in text
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+def test_overflowing_duration_raises_response_error_without_values() -> None:
+    duration = ("9" * 20) + ":00:00"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(rideDuration=duration)]))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert duration not in text
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+def test_huge_json_integer_raises_response_error_without_values() -> None:
+    digits = "8" * 5000
+    body = '{"error":false,"code":200,"data":{"results":[]},"n":' + digits + "}"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="not JSON") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert digits not in text
+    assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
+def test_deeply_nested_json_raises_response_error_without_values() -> None:
+    marker = "nested-secret-marker"
+    body = ('{"k":' * 10000) + '"' + marker + '"' + ("}" * 10000)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="not JSON") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert marker not in text
+    assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
 def test_one_invalid_record_fails_the_whole_page() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(

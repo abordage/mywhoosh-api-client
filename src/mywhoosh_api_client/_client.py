@@ -386,7 +386,7 @@ def _json_object(content: bytes, kind: str) -> dict[str, object]:
     invalid = False
     try:
         payload = json.loads(content)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         invalid = True
     if invalid:
         raise ResponseError(f"{kind} response is not JSON") from None
