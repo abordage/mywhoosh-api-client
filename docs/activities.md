@@ -23,7 +23,7 @@ A page after the last page raises `ResponseError`, not an empty list.
 | `Activity.duration` | `timedelta` | missing |
 | `Activity.activity_file_id` | identifier | missing or empty |
 | `ActivityPage.activities` | tuple | never |
-| `ActivityPage.current_page` | count | omitted by the server |
+| `ActivityPage.current_page` | page number | omitted by the server |
 | `ActivityPage.total_pages` | count | omitted by the server |
 | `ActivityPage.total_count` | count | omitted by the server |
 

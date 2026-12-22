@@ -20,9 +20,6 @@ these except `ValueError` are subclasses of `MyWhooshError`.
 
 `retry_after` on `RateLimitError` may be `None`.
 
-The README example catches `AuthenticationError` around `list_activities`.
-The same catch works for a rejected profile token.
-
 ## Retries
 
 The HTTP method does not choose retries. Each operation has its own rule.
