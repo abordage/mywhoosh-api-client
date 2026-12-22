@@ -19,6 +19,7 @@ from mywhoosh_api_client._errors import (
     SessionBusyError,
     TransportError,
 )
+from mywhoosh_api_client._file import download_fit_file
 from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, _LoginResponse
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
@@ -35,6 +36,7 @@ DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 ACTIVITIES_BASE_URL = "https://service14.mywhoosh.com"
 LOGIN_PATH = "/http-service/api/login"
 ACTIVITIES_PATH = "/v2/rider/profile/activities"
+DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 LOGIN_ACTION = 1001
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
@@ -45,6 +47,9 @@ _DEVICE_TRUST_LOGIN_TYPE = 6
 _DEVICE_TRUST_MESSAGE = (
     "device approval required; confirm the device from the email and log in again "
     "with this client; later runs need a persistent SessionStore"
+)
+_MISSING_WHOOSH_ID = (
+    "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
 
 
@@ -139,12 +144,17 @@ class Client:
             return result
 
     def logout(self) -> None:
-        """Clear the stored token. The device id stays. A server logout path is not called yet."""
+        """Clear the stored token and Whoosh id. The device id stays.
+
+        A server logout path is not called yet.
+        """
         with self._lock:
             if self._closed:
                 raise TransportError("client is closed")
             session = self._session_store.load()
-            if session is not None and session.access_token is not None:
+            if session is not None and (
+                session.access_token is not None or session.whoosh_id is not None
+            ):
                 self._session_store.save(Session(device_id=session.device_id))
             self._username = None
             self._password = None
@@ -176,6 +186,24 @@ class Client:
             if not self._token_present():
                 raise AuthenticationError("token is missing")
             return self._list_activities(page, limit)
+
+    def download_fit(self, activity: Activity) -> bytes:
+        """Download the original FIT file of one activity.
+
+        ``activity.activity_file_id`` must be present. The session must contain
+        ``whoosh_id``. The file host does not receive the access token. Only the
+        FIT header size and the declared length are checked. The CRC is not
+        verified. The returned bytes are the original file.
+        """
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            if not self._token_present():
+                raise AuthenticationError("token is missing")
+            if activity.activity_file_id is None or activity.activity_file_id == "":
+                raise ValueError("activity has no activity_file_id")
+            self._whoosh_id()
+            return self._download_fit(activity)
 
     def _login(self, username: str, password: str) -> LoginResult:
         device_id = self._device_id_for_login()
@@ -210,8 +238,17 @@ class Client:
         except ValidationError as exc:
             incomplete = _incomplete_message("login", exc)
         else:
-            self._session_store.save(Session(device_id=device_id, access_token=parsed.access_token))
-            return LoginResult(whoosh_id=parsed.whoosh_id)
+            whoosh_id = parsed.whoosh_id
+            if whoosh_id == "":
+                whoosh_id = None
+            self._session_store.save(
+                Session(
+                    device_id=device_id,
+                    access_token=parsed.access_token,
+                    whoosh_id=whoosh_id,
+                )
+            )
+            return LoginResult(whoosh_id=whoosh_id)
         raise ResponseError(incomplete)
 
     def _list_activities(self, page: int, limit: int) -> ActivityPage:
@@ -241,6 +278,48 @@ class Client:
             reauth=False,
         )
         return _parse_activities(response.content)
+
+    def _download_fit(self, activity: Activity) -> bytes:
+        try:
+            return self._read_fit(activity)
+        except (AuthenticationError, _UnauthorizedBodyError) as exc:
+            if not (
+                self._reauth_on_401 and self._username is not None and self._password is not None
+            ):
+                if isinstance(exc, AuthenticationError):
+                    raise
+                raise AuthenticationError("token was rejected") from None
+            self._login(self._username, self._password)
+            try:
+                return self._read_fit(activity)
+            except _UnauthorizedBodyError:
+                raise AuthenticationError("token was rejected") from None
+
+    def _read_fit(self, activity: Activity) -> bytes:
+        file_id = activity.activity_file_id
+        if file_id is None or file_id == "":
+            raise ValueError("activity has no activity_file_id")
+        response = self._request(
+            "POST",
+            DOWNLOAD_PATH,
+            json={"key": self._whoosh_id(), "fileId": file_id},
+            base_url=ACTIVITIES_BASE_URL,
+            retry_read=True,
+            reauth=False,
+        )
+        url = _parse_download_url(response.content)
+        return download_fit_file(
+            self._http,
+            url,
+            timeout=self._timeout,
+            user_agent_prefix=self._user_agent_prefix,
+        )
+
+    def _whoosh_id(self) -> str:
+        session = self._session_store.load()
+        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+            raise AuthenticationError(_MISSING_WHOOSH_ID)
+        return session.whoosh_id
 
     def _device_id_for_login(self) -> str:
         session = self._session_store.load()
@@ -463,6 +542,23 @@ def _parse_activities(content: bytes) -> ActivityPage:
         total_pages=_optional_page_int(data, "totalPages"),
         total_count=_optional_page_int(data, "totalCount"),
     )
+
+
+def _parse_download_url(content: bytes) -> str:
+    payload = _json_object(content, "download")
+    code = _int_code(payload)
+    if code == 401:
+        raise _UnauthorizedBodyError
+    if payload.get("error") is True:
+        if code is None:
+            raise ResponseError("download response failed")
+        raise ResponseError(f"download response failed with code {code}")
+    if code is not None and code != 200:
+        raise ResponseError(f"download response failed with code {code}")
+    data = payload.get("data")
+    if not isinstance(data, str) or data == "":
+        raise ResponseError("download response is incomplete: data:str_type")
+    return data
 
 
 def _incomplete_record_message(index: int, exc: ValidationError) -> str:

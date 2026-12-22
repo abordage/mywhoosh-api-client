@@ -127,6 +127,8 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert activity.duration == timedelta(hours=1, minutes=2, seconds=3, milliseconds=456)
     assert not hasattr(activity, "distance")
     assert not hasattr(activity, "activityFileId")
+    assert activity.activity_file_id == "file-secret"
+    assert "file-secret" not in repr(activity)
     assert not hasattr(activity, "elevation")
     assert seen["host"] == "service14.mywhoosh.com"
     assert seen["path"] == ACTIVITIES_PATH

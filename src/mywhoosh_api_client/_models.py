@@ -31,10 +31,10 @@ class _LoginResponse(BaseModel):
 class Activity(BaseModel):
     """One activity. Distance is kilometres. Duration is the server value.
 
-    The identifier, title, route, times, distance and duration are omitted
-    from ``repr``. Distance in kilometres was checked against the official
-    app on one activity on 2026-12-22. Duration is the value reported by
-    the server and may differ from the duration shown in the app.
+    The identifier, title, route, times, distance, duration and file id are
+    omitted from ``repr``. Distance in kilometres was checked against the
+    official app on one activity on 2026-12-22. Duration is the value reported
+    by the server and may differ from the duration shown in the app.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -50,6 +50,14 @@ class Activity(BaseModel):
     created_at: AwareDatetime | None = Field(default=None, alias="createdAt", repr=False)
     distance_km: float | None = Field(default=None, alias="distance", repr=False)
     duration: timedelta | None = Field(default=None, alias="rideDuration", repr=False)
+    activity_file_id: str | None = Field(default=None, alias="activityFileId", repr=False)
+
+    @field_validator("activity_file_id", mode="before")
+    @classmethod
+    def _activity_file_id(cls, value: object) -> object:
+        if value == "":
+            return None
+        return value
 
     @field_validator("distance_km", mode="before")
     @classmethod

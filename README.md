@@ -16,12 +16,14 @@ you choose to run a command.
 
 ## Status
 
-This package can log in, log out and list activities. Other account methods
-are not implemented yet. A live login succeeded after the device was approved
-by email. A live list read returned activity identifiers, titles, types,
-start times, distance and duration. Distance is kilometres, checked against
-the official app on one activity on 2026-12-22. Duration is the value
-reported by the server and may differ from the duration shown in the app.
+This package can log in, log out, list activities and download the original
+FIT file of an activity. Other account methods are not implemented yet. A
+live login succeeded after the device was approved by email. A live list
+read returned activity identifiers, titles, types, start times, distance
+and duration. Distance is kilometres, checked against the official app on
+one activity on 2026-12-22. Duration is the value reported by the server
+and may differ from the duration shown in the app. A live download of one
+activity returned a FIT file.
 
 ## Requirements
 
@@ -87,6 +89,9 @@ with Client(session_store=store, device_name="my-app") as client:
         ) from None
     for activity in page.activities:
         print(activity.id, activity.title, activity.distance_km, activity.duration)
+        if activity.activity_file_id is not None:
+            payload = client.download_fit(activity)
+            print(len(payload))
 ```
 
 `has_access_token` reports whether a token is stored. It does not check expiry
@@ -97,7 +102,26 @@ page. Do not compare the number of records with `limit`.
 `distance_km` is kilometres. `duration` is the value reported by the server
 and may differ from the duration shown in the official app.
 
-Call `client.logout()` only to remove the saved token.
+`download_fit` returns the original FIT bytes of one activity. The activity
+must have `activity_file_id`. The session must contain `whoosh_id`. A custom
+`SessionStore` must save that field. If it is missing, log in again with a
+store that keeps `whoosh_id`. The method asks the API for a new file address
+on every call and does not keep that address. The file host does not receive
+the access token. Only `https` on port 443 is accepted. The method checks
+the FIT header size and the declared length. It does not verify the CRC.
+A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
+
+`httpx` writes the request address at INFO. A signed file address can then
+appear in the application log. The library does not change that logger.
+To keep the address out of the log:
+
+```python
+import logging
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+```
+
+Call `client.logout()` only to remove the saved token and `whoosh_id`.
 
 A new device id is saved before the login request. The first login requires
 email confirmation of that device. After approval, log in again with the same
@@ -107,7 +131,8 @@ email. An account allows at most 5 devices. Without a persistent
 `SessionStore` each run is a new device and a new confirmation email. The
 default store keeps the device id only in memory.
 
-The session file holds a format version, the device id and the access token.
+The session file holds a format version, the device id, the access token
+and `whoosh_id`. An older file without `whoosh_id` still loads.
 A token issued on 2026-12-22 contained an expiry 15 days later. That lifetime
 may change, and the application must handle HTTP 401 at any time. The token
 contains account and device identifiers. Keep the file as carefully as a
@@ -137,14 +162,15 @@ of `AuthenticationError`. `SessionBusyError` means the account already has an
 open session. It is a subclass of `AuthenticationError`. Any other explicit
 login refusal or a rejected token raises `AuthenticationError`.
 
-`logout` clears the stored token and keeps the device id. The token is removed
-only from the local session store. A server logout path is not called until a
-live check finds one.
+`logout` clears the stored token and `whoosh_id` and keeps the device id.
+The token is removed only from the local session store. A server logout
+path is not called until a live check finds one.
 
-Do not commit the session file. Passwords, tokens and device ids are not written
-to logs or to `repr`. On HTTP 401 the client does not log in again unless
-`reauth_on_401=True`. The default is off. With the official app open, a
-re-login is refused.
+Do not commit the session file. Passwords, tokens, device ids, `whoosh_id`
+and the file address are not written to logs or to `repr`. On HTTP 401 the
+client does not log in again unless `reauth_on_401=True`. The default is
+off. With the official app open, a re-login is refused. A missing
+`whoosh_id` does not trigger that re-login.
 
 ## Sessions and the official app
 
