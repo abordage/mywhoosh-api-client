@@ -78,8 +78,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv build
-      - run: uvx twine==7.0.0 check --strict dist/*
-      - run: uvx check-wheel-contents==0.6.3 dist/*.whl
+      - run: uv run --locked --only-group ci twine check --strict dist/*
+      - run: uv run --locked --only-group ci check-wheel-contents dist/*.whl
       - name: Check sdist includes tests and wheel does not
         run: |
           tar -tzf dist/*.tar.gz > sdist-contents.txt
@@ -130,16 +130,8 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.13"
-      - run: uv build
       - name: Require a complete public type interface
-        run: |
-          uv venv --python 3.13 /tmp/verifytypes
-          uv pip install --python /tmp/verifytypes/bin/python dist/*.whl 'pyright==1.1.414'
-          # pyright resolves the package with the python on PATH.
-          export PATH="/tmp/verifytypes/bin:${PATH}"
-          output="$(pyright --verifytypes mywhoosh_api_client --ignoreexternal)"
-          printf '%s\n' "${output}"
-          grep -q 'Type completeness score: 100%' <<< "${output}"
+        run: uv run --locked --no-editable --python 3.13 pyright --verifytypes mywhoosh_api_client --ignoreexternal
 
   zizmor:
     runs-on: ubuntu-24.04
@@ -149,7 +141,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uvx zizmor==1.33.1 --offline .
+      - run: uv run --locked --only-group ci zizmor .
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   actionlint:
     runs-on: ubuntu-24.04

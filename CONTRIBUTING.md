@@ -11,9 +11,8 @@ uv run pytest --cov
 ```
 
 Coverage stays at 90% or more. CI also checks that the installed package
-is type-complete (`pyright --verifytypes mywhoosh_api_client --ignoreexternal`,
-score 100%), and checks the workflows with `actionlint` 1.7.12 and
-`zizmor` 1.33.1.
+is type-complete (`pyright --verifytypes mywhoosh_api_client --ignoreexternal`),
+and checks the workflows with `actionlint` and `zizmor`.
 
 macOS tests run only when CI is started by hand (Actions, CI, Run workflow),
 because the GitHub queue for macOS arm64 runners is long.

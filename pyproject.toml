@@ -40,6 +40,12 @@ build-backend = "uv_build"
 source-include = ["tests/**", "CHANGELOG.md"]
 
 [dependency-groups]
+ci = [
+    "check-wheel-contents==0.6.3",
+    "pip-audit==2.10.1",
+    "twine==7.0.0",
+    "zizmor==1.33.1",
+]
 dev = [
     "mypy>=1.20",
     "pyright==1.1.414",
