@@ -72,14 +72,19 @@ with Client(session_store=store, device_name="my-app") as client:
 
 A new device id is saved before the login request. The first login requires
 email confirmation of that device. After approval, log in again with the same
-session store. An account allows at most 5 devices. Without a persistent
+session store. Keep that session and do not log in before every request. A
+later login with the saved device id succeeded without another confirmation
+email. An account allows at most 5 devices. Without a persistent
 `SessionStore` each run is a new device and a new confirmation email. The
 default store keeps the device id only in memory.
 
 The session file holds a format version, the device id and the access token.
-Keep it as carefully as a password: after the device is approved, the password
-and this device id can log in without another email. To remove the device,
-unlink it in the MyWhoosh app under Logged-in devices, then delete the file.
+A token issued on 2026-12-22 contained an expiry 15 days later. That lifetime
+may change, and the application must handle HTTP 401 at any time. The token
+contains account and device identifiers. Keep the file as carefully as a
+password: after the device is approved, the password and this device id can
+log in without another email. To remove the device, unlink it in the MyWhoosh
+app under Logged-in devices, then delete the file.
 
 The application may read the email and password from the environment and pass
 them to `login`. Environment variables are visible to other processes of the
@@ -102,18 +107,21 @@ is not an object, or does not match the login model raises `ResponseError`.
 of `AuthenticationError`. Any other explicit login refusal or a rejected token
 raises `AuthenticationError`.
 
-`logout` clears the stored token and keeps the device id. A server logout path
-is not called until a live check finds one.
+`logout` clears the stored token and keeps the device id. The token is removed
+only from the local session store. A server logout path is not called until a
+live check finds one.
 
 Do not commit the session file. Passwords, tokens and device ids are not written
 to logs or to `repr`. On HTTP 401 the client does not log in again unless
-`reauth_on_401=True`. The default is off.
+`reauth_on_401=True`. The default is off: an automatic login may sign the
+official app out, and that behaviour is not verified.
 
 ## One session
 
-A MyWhoosh account allows one session. A login while the official app is open
-may be refused, or it may sign the app out. That behaviour is not verified yet.
-Close the app before using this client.
+A MyWhoosh account allows one session. Opening the official app to the main
+menu did not revoke a stored token. A login while the official app is open may
+be refused, or it may sign the app out. That behaviour is not verified yet.
+Close the app before logging in with this client.
 
 ## Development
 
