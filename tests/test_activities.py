@@ -539,6 +539,22 @@ def test_one_invalid_record_fails_the_whole_page() -> None:
     http_client.close()
 
 
+def test_http_426_stays_api_error() -> None:
+    calls = {"list": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["list"] += 1
+        return httpx.Response(426)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError, match="426") as caught:
+        client.list_activities()
+    assert caught.value.status_code == 426
+    assert calls == {"list": 1}
+    client.close()
+    http_client.close()
+
+
 def test_http_401_without_reauth_does_not_log_in_again() -> None:
     calls = {"login": 0, "list": 0}
 
