@@ -1,5 +1,6 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -30,22 +31,57 @@ FTP = 240.0
 UNKNOWN_NESTED = {"Keep": 1, "Inner": {"Flag": True}}
 
 
+class _StickyStore(MemorySessionStore):
+    """Keep the first saved token and ignore later session writes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._locked = False
+
+    def save(self, session: Session) -> None:
+        if self._locked:
+            return
+        super().save(session)
+        if session.access_token is not None:
+            self._locked = True
+
+
+@contextmanager
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     reauth_on_401: bool = False,
     token: str | None = ACCESS,
     whoosh_id: str | None = WHOOSH_ID,
-) -> tuple[Client, httpx.Client, MemorySessionStore]:
-    store = MemorySessionStore()
-    store.save(Session(device_id=DEVICE_ID, access_token=token, whoosh_id=whoosh_id))
+    store: MemorySessionStore | None = None,
+) -> Iterator[tuple[Client, MemorySessionStore]]:
+    session_store = store if store is not None else MemorySessionStore()
+    if store is None:
+        session_store.save(Session(device_id=DEVICE_ID, access_token=token, whoosh_id=whoosh_id))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
     client = Client(
         http_client=http_client,
-        session_store=store,
+        session_store=session_store,
         reauth_on_401=reauth_on_401,
     )
-    return client, http_client, store
+    try:
+        yield client, session_store
+    finally:
+        client.close()
+        http_client.close()
+
+
+@contextmanager
+def _logged_in_client(
+    handler: Callable[[httpx.Request], httpx.Response],
+    *,
+    store: MemorySessionStore | None = None,
+) -> Iterator[Client]:
+    session_store = store if store is not None else MemorySessionStore()
+    session_store.save(Session(device_id=DEVICE_ID))
+    with _client(handler, reauth_on_401=True, store=session_store) as (client, _store):
+        client.login(USERNAME, CALLER_VALUE)
+        yield client
 
 
 def _profile_body(**overrides: object) -> dict[str, object]:
@@ -164,13 +200,20 @@ def _serve(
     return handler
 
 
-def _login_then_update(
-    handler: Callable[[httpx.Request], httpx.Response],
-) -> tuple[Client, httpx.Client]:
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
-    store.save(Session(device_id=DEVICE_ID))
-    client.login(USERNAME, CALLER_VALUE)
-    return client, http_client
+def _mutate_unknown_key(body: dict[str, object]) -> None:
+    body["Extra"] = {"Lost": True}
+
+
+def _mutate_missing_game(body: dict[str, object]) -> None:
+    del body["PlayerGameData"]
+
+
+def _mutate_data_list(body: dict[str, object]) -> None:
+    body["PlayerDataStruct"] = []
+
+
+def _mutate_game_list(body: dict[str, object]) -> None:
+    body["PlayerGameData"] = []
 
 
 @pytest.mark.parametrize(
@@ -193,57 +236,53 @@ def test_update_profile_writes_only_requested_fields(
     state = json.loads(json.dumps(original))
     puts: list[httpx.Request] = []
     reads: list[httpx.Request] = []
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads))
-    profile = client.update_profile(**kwargs)
-    assert len(puts) == 1
-    assert puts[0].method == "PUT"
-    assert puts[0].url.path.endswith(PROFILE_PATH)
-    sent = _player_data(puts[0])
-    original_data = original["PlayerDataStruct"]
-    sent_data = sent["PlayerDataStruct"]
-    assert isinstance(original_data, dict)
-    assert isinstance(sent_data, dict)
-    original_profile = original_data["PlayerProfileStruct"]
-    sent_profile = sent_data["PlayerProfileStruct"]
-    original_personal = original_data["PlayerPersonalStruct"]
-    sent_personal = sent_data["PlayerPersonalStruct"]
-    assert isinstance(original_profile, dict)
-    assert isinstance(sent_profile, dict)
-    assert isinstance(original_personal, dict)
-    assert isinstance(sent_personal, dict)
-    for key, value in original_profile.items():
-        if key in expected:
-            assert sent_profile[key] == expected[key]
-        else:
-            assert sent_profile[key] == value
-    for key, value in original_personal.items():
-        if key in expected:
-            assert sent_personal[key] == expected[key]
-        else:
-            assert sent_personal[key] == value
-    assert sent["PlayerGameData"] == original["PlayerGameData"]
-    assert set(sent) == {"PlayerDataStruct", "PlayerGameData"}
-    if "ftp_watts" in kwargs:
-        assert profile.ftp_watts == kwargs["ftp_watts"]
-    if "weight_kg" in kwargs:
-        assert profile.weight_kg == kwargs["weight_kg"]
-    if "height_cm" in kwargs:
-        assert profile.height_cm == kwargs["height_cm"]
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads)) as (client, _store):
+        profile = client.update_profile(**kwargs)
+        assert len(puts) == 1
+        assert puts[0].method == "PUT"
+        assert puts[0].url.path.endswith(PROFILE_PATH)
+        sent = _player_data(puts[0])
+        original_data = original["PlayerDataStruct"]
+        sent_data = sent["PlayerDataStruct"]
+        assert isinstance(original_data, dict)
+        assert isinstance(sent_data, dict)
+        original_profile = original_data["PlayerProfileStruct"]
+        sent_profile = sent_data["PlayerProfileStruct"]
+        original_personal = original_data["PlayerPersonalStruct"]
+        sent_personal = sent_data["PlayerPersonalStruct"]
+        assert isinstance(original_profile, dict)
+        assert isinstance(sent_profile, dict)
+        assert isinstance(original_personal, dict)
+        assert isinstance(sent_personal, dict)
+        for key, value in original_profile.items():
+            if key in expected:
+                assert sent_profile[key] == expected[key]
+            else:
+                assert sent_profile[key] == value
+        for key, value in original_personal.items():
+            if key in expected:
+                assert sent_personal[key] == expected[key]
+            else:
+                assert sent_personal[key] == value
+        assert sent["PlayerGameData"] == original["PlayerGameData"]
+        assert set(sent) == {"PlayerDataStruct", "PlayerGameData"}
+        if "ftp_watts" in kwargs:
+            assert profile.ftp_watts == kwargs["ftp_watts"]
+        if "weight_kg" in kwargs:
+            assert profile.weight_kg == kwargs["weight_kg"]
+        if "height_cm" in kwargs:
+            assert profile.height_cm == kwargs["height_cm"]
 
 
 def test_matching_values_skip_the_put() -> None:
     state = _profile_body()
     puts: list[httpx.Request] = []
     reads: list[httpx.Request] = []
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads))
-    profile = client.update_profile(ftp_watts=FTP, weight_kg=WEIGHT, height_cm=HEIGHT)
-    assert puts == []
-    assert len(reads) == 1
-    assert profile.ftp_watts == FTP
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads)) as (client, _store):
+        profile = client.update_profile(ftp_watts=FTP, weight_kg=WEIGHT, height_cm=HEIGHT)
+        assert puts == []
+        assert len(reads) == 1
+        assert profile.ftp_watts == FTP
 
 
 @pytest.mark.parametrize(
@@ -256,6 +295,7 @@ def test_matching_values_skip_the_put() -> None:
         {"ftp_watts": float("inf")},
         {"weight_kg": 0},
         {"height_cm": -1},
+        {"ftp_watts": 10**400},
     ],
 )
 def test_invalid_arguments_do_not_send_a_request(kwargs: dict[str, object]) -> None:
@@ -265,14 +305,14 @@ def test_invalid_arguments_do_not_send_a_request(kwargs: dict[str, object]) -> N
         calls["count"] += 1
         return httpx.Response(500)
 
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match=r"ftp_watts|weight_kg|height_cm|at least one") as caught:
-        client.update_profile(**kwargs)  # type: ignore[arg-type]
-    for secret in ("72.5", "nan", "inf"):
-        assert secret not in str(caught.value)
-    assert calls["count"] == 0
-    client.close()
-    http_client.close()
+    with _client(handler) as (client, _store):
+        with pytest.raises(
+            ValueError, match=r"ftp_watts|weight_kg|height_cm|at least one"
+        ) as caught:
+            client.update_profile(**kwargs)  # type: ignore[arg-type]
+        for secret in ("72.5", "nan", "inf"):
+            assert secret not in str(caught.value)
+        assert calls["count"] == 0
 
 
 @pytest.mark.parametrize("status", [401, 426])
@@ -284,14 +324,12 @@ def test_put_token_rejection_without_reauth_is_not_retried(status: int) -> None:
     def on_put(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(status)
 
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads, on_put=on_put))
-    error: type[BaseException] = AuthenticationError if status == 401 else APIError
-    with pytest.raises(error):
-        client.update_profile(ftp_watts=241.0)
-    assert len(puts) == 1
-    assert len(reads) == 1
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
+        error: type[BaseException] = AuthenticationError if status == 401 else APIError
+        with pytest.raises(error):
+            client.update_profile(ftp_watts=241.0)
+        assert len(puts) == 1
+        assert len(reads) == 1
 
 
 @pytest.mark.parametrize("status", [429, 500])
@@ -304,36 +342,37 @@ def test_put_errors_are_not_retried(status: int, monkeypatch: pytest.MonkeyPatch
     def on_put(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(status)
 
-    client, http_client, _store = _client(
+    with _client(
         _serve(state, puts=puts, reads=reads, on_put=on_put),
         reauth_on_401=True,
-    )
-    error: type[BaseException] = RateLimitError if status == 429 else APIError
-    with pytest.raises(error):
-        client.update_profile(ftp_watts=241.0)
-    assert len(puts) == 1
-    assert len(reads) == 1
-    client.close()
-    http_client.close()
+    ) as (client, _store):
+        error: type[BaseException] = RateLimitError if status == 429 else APIError
+        with pytest.raises(error):
+            client.update_profile(ftp_watts=241.0)
+        assert len(puts) == 1
+        assert len(reads) == 1
 
 
-def test_put_connection_drop_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("failure", ["drop", "timeout"])
+def test_put_transport_failure_is_not_retried(
+    failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("mywhoosh_api_client._transport._sleep", lambda _seconds: None)
     state = _profile_body()
     puts: list[httpx.Request] = []
     reads: list[httpx.Request] = []
 
     def on_put(_request: httpx.Request) -> httpx.Response:
+        if failure == "timeout":
+            raise httpx.ReadTimeout("slow")
         raise httpx.ConnectError("down")
 
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads, on_put=on_put))
-    with pytest.raises(TransportError, match="outcome is unknown") as caught:
-        client.update_profile(weight_kg=71.0)
-    _assert_clean_error(caught)
-    assert "read the profile again" in str(caught.value)
-    assert len(puts) == 1
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
+        with pytest.raises(TransportError, match="outcome is unknown") as caught:
+            client.update_profile(weight_kg=71.0)
+        _assert_clean_error(caught)
+        assert "read the profile again" in str(caught.value)
+        assert len(puts) == 1
 
 
 @pytest.mark.parametrize("status", [401, 426])
@@ -353,12 +392,54 @@ def test_put_token_rejection_with_reauth_retries_once(status: int) -> None:
             return httpx.Response(200, content=b"")
         return _json_response(state)
 
-    client, http_client = _login_then_update(handler)
-    profile = client.update_profile(ftp_watts=241.0)
-    assert profile.ftp_watts == 241.0
-    assert calls == {"login": 2, "put": 2}
-    client.close()
-    http_client.close()
+    with _logged_in_client(handler) as client:
+        profile = client.update_profile(ftp_watts=241.0)
+        assert profile.ftp_watts == 241.0
+        assert calls == {"login": 2, "put": 2}
+
+
+def test_put_401_then_login_timeout_keeps_the_login_error() -> None:
+    state = _profile_body()
+    calls = {"login": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            if calls["login"] > 1:
+                raise httpx.ReadTimeout("slow")
+            return httpx.Response(200, json=_login_body())
+        if request.method == "PUT":
+            calls["put"] += 1
+            return httpx.Response(401)
+        return _json_response(state)
+
+    with _logged_in_client(handler) as client:
+        with pytest.raises(TransportError, match="timed out") as caught:
+            client.update_profile(ftp_watts=241.0)
+        assert "outcome is unknown" not in str(caught.value)
+        assert calls == {"login": 2, "put": 1}
+
+
+def test_second_put_timeout_after_reauth_leaves_outcome_unknown() -> None:
+    state = _profile_body()
+    calls = {"login": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        if request.method == "PUT":
+            calls["put"] += 1
+            if calls["put"] == 1:
+                return httpx.Response(401)
+            raise httpx.ReadTimeout("slow")
+        return _json_response(state)
+
+    with _logged_in_client(handler) as client:
+        with pytest.raises(TransportError, match="outcome is unknown") as caught:
+            client.update_profile(ftp_watts=241.0)
+        _assert_clean_error(caught)
+        assert calls == {"login": 2, "put": 2}
 
 
 @pytest.mark.parametrize("status", [401, 426])
@@ -379,12 +460,10 @@ def test_first_read_reauth_continues_the_update(status: int) -> None:
             return httpx.Response(status)
         return _json_response(state)
 
-    client, http_client = _login_then_update(handler)
-    profile = client.update_profile(ftp_watts=241.0)
-    assert profile.ftp_watts == 241.0
-    assert calls == {"login": 2, "read": 3, "put": 1}
-    client.close()
-    http_client.close()
+    with _logged_in_client(handler) as client:
+        profile = client.update_profile(ftp_watts=241.0)
+        assert profile.ftp_watts == 241.0
+        assert calls == {"login": 2, "read": 3, "put": 1}
 
 
 def test_confirm_read_426_retries_the_read_without_a_second_put() -> None:
@@ -404,17 +483,54 @@ def test_confirm_read_426_retries_the_read_without_a_second_put() -> None:
             return httpx.Response(426)
         return _json_response(state)
 
-    client, http_client = _login_then_update(handler)
-    profile = client.update_profile(ftp_watts=241.0)
-    assert profile.ftp_watts == 241.0
-    assert calls == {"login": 2, "read": 3, "put": 1}
-    client.close()
-    http_client.close()
+    with _logged_in_client(handler) as client:
+        profile = client.update_profile(ftp_watts=241.0)
+        assert profile.ftp_watts == 241.0
+        assert calls == {"login": 2, "read": 3, "put": 1}
 
 
-def test_unknown_top_level_key_does_not_write() -> None:
+def test_confirm_reauth_without_saved_session_says_write_was_sent() -> None:
+    state = _profile_body()
+    calls = {"login": 0, "read": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        if request.method == "PUT":
+            calls["put"] += 1
+            _apply_player_data(state, _player_data(request))
+            return httpx.Response(200, content=b"")
+        calls["read"] += 1
+        if calls["put"] == 1:
+            return httpx.Response(426)
+        return _json_response(state)
+
+    with _logged_in_client(handler, store=_StickyStore()) as client:
+        with pytest.raises(
+            ResponseError, match="profile update was sent but not confirmed"
+        ) as caught:
+            client.update_profile(ftp_watts=241.0)
+        _assert_clean_error(caught)
+        assert calls["put"] == 1
+        assert calls["login"] == 2
+
+
+@pytest.mark.parametrize(
+    ("mutate", "match"),
+    [
+        (_mutate_unknown_key, "top-level keys"),
+        (_mutate_missing_game, "top-level keys"),
+        (_mutate_data_list, "PlayerDataStruct"),
+        (_mutate_game_list, "PlayerGameData"),
+    ],
+)
+def test_unwritable_profile_shape_does_not_write(
+    mutate: Callable[[dict[str, object]], None],
+    match: str,
+) -> None:
     body = _profile_body()
-    body["Extra"] = {"Lost": True}
+    mutate(body)
     puts: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -423,73 +539,11 @@ def test_unknown_top_level_key_does_not_write() -> None:
             return httpx.Response(200)
         return _json_response(body)
 
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="top-level keys") as caught:
-        client.update_profile(ftp_watts=241.0)
-    _assert_clean_error(caught)
-    assert puts == []
-    client.close()
-    http_client.close()
-
-
-def test_missing_player_game_data_does_not_write() -> None:
-    body = _profile_body()
-    del body["PlayerGameData"]
-    puts: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "PUT":
-            puts.append(request)
-            return httpx.Response(200)
-        return _json_response(body)
-
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="top-level keys") as caught:
-        client.update_profile(weight_kg=71.0)
-    _assert_clean_error(caught)
-    assert puts == []
-    client.close()
-    http_client.close()
-
-
-def test_player_data_struct_must_be_an_object() -> None:
-    body = _profile_body()
-    body["PlayerDataStruct"] = []
-    puts: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "PUT":
-            puts.append(request)
-            return httpx.Response(200)
-        return _json_response(body)
-
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="PlayerDataStruct") as caught:
-        client.update_profile(weight_kg=71.0)
-    _assert_clean_error(caught)
-    assert puts == []
-    client.close()
-    http_client.close()
-
-
-def test_player_game_data_must_be_an_object() -> None:
-    body = _profile_body()
-    body["PlayerGameData"] = []
-    puts: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "PUT":
-            puts.append(request)
-            return httpx.Response(200)
-        return _json_response(body)
-
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="PlayerGameData") as caught:
-        client.update_profile(weight_kg=71.0)
-    _assert_clean_error(caught)
-    assert puts == []
-    client.close()
-    http_client.close()
+    with _client(handler) as (client, _store):
+        with pytest.raises(ResponseError, match=match) as caught:
+            client.update_profile(ftp_watts=241.0)
+        _assert_clean_error(caught)
+        assert puts == []
 
 
 def test_nan_in_unknown_field_does_not_write() -> None:
@@ -505,13 +559,31 @@ def test_nan_in_unknown_field_does_not_write() -> None:
             return httpx.Response(200)
         return _json_response(body)
 
-    client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="not valid JSON") as caught:
-        client.update_profile(height_cm=179.0)
-    _assert_clean_error(caught)
-    assert puts == []
-    client.close()
-    http_client.close()
+    with _client(handler) as (client, _store):
+        with pytest.raises(ResponseError, match="not valid JSON") as caught:
+            client.update_profile(height_cm=179.0)
+        _assert_clean_error(caught)
+        assert puts == []
+
+
+def test_deep_unknown_field_is_written_back() -> None:
+    state = _profile_body()
+    game = state["PlayerGameData"]
+    assert isinstance(game, dict)
+    nested: dict[str, object] = {"Leaf": 1}
+    for _ in range(500):
+        nested = {"Inner": nested}
+    game["Deep"] = nested
+    puts: list[httpx.Request] = []
+    reads: list[httpx.Request] = []
+    with _client(_serve(state, puts=puts, reads=reads)) as (client, _store):
+        profile = client.update_profile(height_cm=179.0)
+        assert profile.height_cm == 179.0
+        assert len(puts) == 1
+        sent = _player_data(puts[0])
+        sent_game = sent["PlayerGameData"]
+        assert isinstance(sent_game, dict)
+        assert sent_game["Deep"] == nested
 
 
 def test_ignored_write_is_not_confirmed() -> None:
@@ -522,15 +594,13 @@ def test_ignored_write_is_not_confirmed() -> None:
     def on_put(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"")
 
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads, on_put=on_put))
-    with pytest.raises(
-        ResponseError, match="profile update was not confirmed: ftp_watts"
-    ) as caught:
-        client.update_profile(ftp_watts=241.0)
-    _assert_clean_error(caught)
-    assert len(puts) == 1
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
+        with pytest.raises(
+            ResponseError, match="profile update was not confirmed: ftp_watts"
+        ) as caught:
+            client.update_profile(ftp_watts=241.0)
+        _assert_clean_error(caught)
+        assert len(puts) == 1
 
 
 def test_rounded_write_is_not_confirmed() -> None:
@@ -548,14 +618,12 @@ def test_rounded_write_is_not_confirmed() -> None:
         _apply_player_data(state, player_data)
         return httpx.Response(200, content=b"")
 
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads, on_put=on_put))
-    with pytest.raises(
-        ResponseError, match="profile update was not confirmed: weight_kg"
-    ) as caught:
-        client.update_profile(weight_kg=71.4)
-    _assert_clean_error(caught)
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
+        with pytest.raises(
+            ResponseError, match="profile update was not confirmed: weight_kg"
+        ) as caught:
+            client.update_profile(weight_kg=71.4)
+        _assert_clean_error(caught)
 
 
 def test_failed_confirm_read_says_write_was_sent() -> None:
@@ -566,24 +634,23 @@ def test_failed_confirm_read_says_write_was_sent() -> None:
     def confirm() -> httpx.Response:
         return httpx.Response(500)
 
-    client, http_client, _store = _client(_serve(state, puts=puts, reads=reads, confirm=confirm))
-    with pytest.raises(ResponseError, match="profile update was sent but not confirmed") as caught:
-        client.update_profile(height_cm=179.0)
-    _assert_clean_error(caught)
-    assert len(puts) == 1
-    client.close()
-    http_client.close()
+    with _client(_serve(state, puts=puts, reads=reads, confirm=confirm)) as (client, _store):
+        with pytest.raises(
+            ResponseError, match="profile update was sent but not confirmed"
+        ) as caught:
+            client.update_profile(height_cm=179.0)
+        _assert_clean_error(caught)
+        assert len(puts) == 1
 
 
 def test_closed_client_does_not_update() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(500)
 
-    client, http_client, _store = _client(handler)
-    client.close()
-    with pytest.raises(TransportError, match="client is closed"):
-        client.update_profile(ftp_watts=241.0)
-    http_client.close()
+    with _client(handler) as (client, _store):
+        client.close()
+        with pytest.raises(TransportError, match="client is closed"):
+            client.update_profile(ftp_watts=241.0)
 
 
 def test_missing_token_does_not_update() -> None:
@@ -593,12 +660,10 @@ def test_missing_token_does_not_update() -> None:
         calls["count"] += 1
         return httpx.Response(500)
 
-    client, http_client, _store = _client(handler, token=None)
-    with pytest.raises(AuthenticationError, match="token is missing"):
-        client.update_profile(ftp_watts=241.0)
-    assert calls["count"] == 0
-    client.close()
-    http_client.close()
+    with _client(handler, token=None) as (client, _store):
+        with pytest.raises(AuthenticationError, match="token is missing"):
+            client.update_profile(ftp_watts=241.0)
+        assert calls["count"] == 0
 
 
 def test_missing_whoosh_id_does_not_update() -> None:
@@ -608,9 +673,7 @@ def test_missing_whoosh_id_does_not_update() -> None:
         calls["count"] += 1
         return httpx.Response(500)
 
-    client, http_client, _store = _client(handler, whoosh_id=None)
-    with pytest.raises(AuthenticationError, match="whoosh_id"):
-        client.update_profile(ftp_watts=241.0)
-    assert calls["count"] == 0
-    client.close()
-    http_client.close()
+    with _client(handler, whoosh_id=None) as (client, _store):
+        with pytest.raises(AuthenticationError, match="whoosh_id"):
+            client.update_profile(ftp_watts=241.0)
+        assert calls["count"] == 0

@@ -21,12 +21,11 @@ FIT file of an activity, read the account profile and update FTP, weight
 and height. Other account methods are not implemented yet. A live login
 succeeded after the device was approved by email. A live list read returned
 activity identifiers, titles, types, start times, distance and duration.
-Distance is kilometres, checked
-against the official app on one activity on 2026-12-22. Duration is the
-value reported by the server and may differ from the duration shown in the
-app. A live download of one activity returned a FIT file. A live read of
-every page used the server page counters; the server chose the page size
-and ignored `limit`. A live profile read on 2026-12-22 confirmed the path,
+Distance is kilometres, checked against the official app on one activity on
+2026-12-22. Duration is the value reported by the server and may differ
+from the duration shown in the app. A live download of one activity
+returned a FIT file. A live read of every page used the server page
+counters; the server chose the page size and ignored `limit`. A live profile read on 2026-12-22 confirmed the path,
 the read action and the field units that `get_profile` returns. Lifetime
 distance in kilometres was confirmed by comparing profile speed with the
 activity list. A live write on 2026-12-22 applied FTP, height and weight
@@ -158,9 +157,10 @@ weight affect the race category, and MyWhoosh rules forbid changing weight
 or height during a competition. The server accepts the profile only as a
 whole. Do not call this during a ride or while the official app is open:
 changes made between the read and the write are lost. Confirmed weight and
-height (`VerifiedWeight`, `VerifiedHeight`) are not changed. A live write
-on 2026-12-22 applied FTP, height and weight and restored the original
-values.
+height (`VerifiedWeight`, `VerifiedHeight`) are not changed. After a
+timeout, a dropped connection or a 5xx response the write outcome is
+unknown: read the profile again. A live write on 2026-12-22 applied FTP,
+height and weight and restored the original values.
 
 ```python
 profile = client.update_profile(ftp_watts=250, weight_kg=72.5, height_cm=178)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import math
 import threading
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, TypeVar
 
@@ -20,6 +20,7 @@ from mywhoosh_api_client._activities import (
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
+    MyWhooshError,
     ResponseError,
     TokenRejectedError,
     TransportError,
@@ -32,12 +33,9 @@ from mywhoosh_api_client._profile import (
     PROFILE_ACTION,
     PROFILE_PATH,
     PROFILE_WRITE_ACTION,
-    changed_profile_payload,
+    ProfileChanges,
     parse_profile,
     player_data_text,
-    profile_already_matches,
-    require_writable_profile,
-    unconfirmed_field,
 )
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
@@ -230,22 +228,16 @@ class Client:
         The session must contain ``whoosh_id``. The method reads the raw
         profile, changes only the given fields, sends one ``PUT`` with action
         1051 and reads the profile again. The ``PUT`` is not retried after a
-        timeout, a dropped connection, HTTP 429 or a 5xx response. An explicit
-        HTTP 401 or 426 on the ``PUT`` can trigger one new login and one retry
-        when ``reauth_on_401`` is on.
+        timeout, a dropped connection, HTTP 429 or a 5xx response. After a
+        timeout, a dropped connection or a 5xx response the write outcome is
+        unknown: read the profile again. An explicit HTTP 401 or 426 on the
+        ``PUT`` can trigger one new login and one retry when ``reauth_on_401``
+        is on.
         """
-        ftp_watts = _optional_positive("ftp_watts", ftp_watts)
-        weight_kg = _optional_positive("weight_kg", weight_kg)
-        height_cm = _optional_positive("height_cm", height_cm)
-        if ftp_watts is None and weight_kg is None and height_cm is None:
-            raise ValueError("at least one of ftp_watts, weight_kg, height_cm is required")
+        changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
         with self._lock:
             self._require_ready(token=True)
-            return self._update_profile(
-                ftp_watts=ftp_watts,
-                weight_kg=weight_kg,
-                height_cm=height_cm,
-            )
+            return self._update_profile(changes)
 
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
@@ -348,42 +340,19 @@ class Client:
         )
         return json_object(response.content, "profile")
 
-    def _update_profile(
-        self,
-        *,
-        ftp_watts: float | None,
-        weight_kg: float | None,
-        height_cm: float | None,
-    ) -> Profile:
+    def _update_profile(self, changes: ProfileChanges) -> Profile:
         payload = self._with_reauth(self._load_profile_payload)
         current = parse_profile(payload)
-        require_writable_profile(payload)
-        if profile_already_matches(
-            current, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
-        ):
+        if changes.mismatch(current) is None:
             return current
-        changed = changed_profile_payload(
-            payload, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
-        )
-        player_data = player_data_text(changed)
-        write_failed = False
-        try:
-            self._with_reauth(lambda: self._write_profile(player_data))
-        except TransportError:
-            write_failed = True
-        if write_failed:
-            raise TransportError("profile update outcome is unknown; read the profile again")
-        confirm_failed = False
+        player_data = player_data_text(payload, changes)
+        self._with_reauth(lambda: self._write_profile(player_data))
         confirmed: Profile | None = None
-        try:
-            confirmed = parse_profile(self._with_reauth(self._load_profile_payload))
-        except (APIError, AuthenticationError, ResponseError, TransportError):
-            confirm_failed = True
-        if confirm_failed or confirmed is None:
+        with suppress(MyWhooshError):
+            confirmed = self._with_reauth(self._read_profile)
+        if confirmed is None:
             raise ResponseError("profile update was sent but not confirmed")
-        mismatch = unconfirmed_field(
-            confirmed, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
-        )
+        mismatch = changes.mismatch(confirmed)
         if mismatch is not None:
             raise ResponseError(f"profile update was not confirmed: {mismatch}")
         return confirmed
@@ -398,13 +367,18 @@ class Client:
             "Authorization": "",
             "PlayerData": player_data,
         }
-        self._authorized_request(
-            "PUT",
-            PROFILE_PATH,
-            json=body,
-            retry=RetryPolicy.NEVER,
-            rejected=frozenset({426}),
-        )
+        sent = False
+        with suppress(TransportError):
+            self._authorized_request(
+                "PUT",
+                PROFILE_PATH,
+                json=body,
+                retry=RetryPolicy.NEVER,
+                rejected=frozenset({426}),
+            )
+            sent = True
+        if not sent:
+            raise TransportError("profile update outcome is unknown; read the profile again")
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -528,14 +502,3 @@ def _require_positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be an integer greater than or equal to 1")
     return value
-
-
-def _optional_positive(name: str, value: object) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{name} must be a finite number greater than zero")
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be a finite number greater than zero")
-    return number

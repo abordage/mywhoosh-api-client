@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import math
+import sys
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from mywhoosh_api_client._errors import ResponseError
@@ -195,88 +196,76 @@ def _birth_date(personal: dict[str, object]) -> date | None:
     return parsed
 
 
-def require_writable_profile(payload: dict[str, object]) -> None:
-    """Reject a profile body that cannot be written back without losing keys."""
+@dataclass(frozen=True, slots=True, repr=False)
+class ProfileChanges:
+    """Validated profile values to write. ``None`` leaves a field unchanged."""
+
+    ftp_watts: float | None
+    weight_kg: float | None
+    height_cm: float | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ftp_watts", _optional_positive("ftp_watts", self.ftp_watts))
+        object.__setattr__(self, "weight_kg", _optional_positive("weight_kg", self.weight_kg))
+        object.__setattr__(self, "height_cm", _optional_positive("height_cm", self.height_cm))
+        if self.ftp_watts is None and self.weight_kg is None and self.height_cm is None:
+            raise ValueError("at least one of ftp_watts, weight_kg, height_cm is required")
+
+    def mismatch(self, profile: Profile) -> str | None:
+        """Return the first requested field that ``profile`` does not match."""
+        checks = (
+            ("ftp_watts", self.ftp_watts, profile.ftp_watts),
+            ("weight_kg", self.weight_kg, profile.weight_kg),
+            ("height_cm", self.height_cm, profile.height_cm),
+        )
+        for name, expected, actual in checks:
+            if expected is None:
+                continue
+            if actual is None or abs(actual - expected) > _UPDATE_TOLERANCE:
+                return name
+        return None
+
+
+def player_data_text(payload: dict[str, object], changes: ProfileChanges) -> str:
+    """Return the whole profile as JSON text with only the requested fields changed."""
     if set(payload) != _PROFILE_TOP_LEVEL:
         raise ResponseError("profile response is incomplete: top-level keys")
-    if not isinstance(payload.get("PlayerDataStruct"), dict):
-        raise ResponseError("profile response is incomplete: PlayerDataStruct")
-    if not isinstance(payload.get("PlayerGameData"), dict):
-        raise ResponseError("profile response is incomplete: PlayerGameData")
-
-
-def profile_already_matches(
-    profile: Profile,
-    *,
-    ftp_watts: float | None,
-    weight_kg: float | None,
-    height_cm: float | None,
-) -> bool:
-    """Return whether the requested fields already match within the write tolerance."""
-    return (
-        unconfirmed_field(profile, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
-        is None
-    )
-
-
-def unconfirmed_field(
-    profile: Profile,
-    *,
-    ftp_watts: float | None,
-    weight_kg: float | None,
-    height_cm: float | None,
-) -> str | None:
-    """Return the first requested field that the confirmed profile does not match."""
-    checks = (
-        ("ftp_watts", ftp_watts, profile.ftp_watts),
-        ("weight_kg", weight_kg, profile.weight_kg),
-        ("height_cm", height_cm, profile.height_cm),
-    )
-    for name, expected, actual in checks:
-        if expected is None:
-            continue
-        if actual is None or abs(actual - expected) > _UPDATE_TOLERANCE:
-            return name
-    return None
-
-
-def changed_profile_payload(
-    payload: dict[str, object],
-    *,
-    ftp_watts: float | None,
-    weight_kg: float | None,
-    height_cm: float | None,
-) -> dict[str, object]:
-    """Copy the raw profile and change only the requested fields."""
-    changed = copy.deepcopy(payload)
-    data = changed["PlayerDataStruct"]
+    data = payload.get("PlayerDataStruct")
+    game = payload.get("PlayerGameData")
     if not isinstance(data, dict):
         raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if not isinstance(game, dict):
+        raise ResponseError("profile response is incomplete: PlayerGameData")
     profile = data.get("PlayerProfileStruct")
     personal = data.get("PlayerPersonalStruct")
     if not isinstance(profile, dict) or not isinstance(personal, dict):
         raise ResponseError("profile response is incomplete: PlayerDataStruct")
-    if weight_kg is not None:
-        profile["Weight"] = weight_kg
-    if height_cm is not None:
-        profile["HeightCm"] = height_cm
-    if ftp_watts is not None:
-        personal["FtpPlayer"] = ftp_watts
-    return changed
-
-
-def player_data_text(payload: dict[str, object]) -> str:
-    """Serialize the two profile objects for the write body."""
-    body = {
-        "PlayerDataStruct": payload["PlayerDataStruct"],
-        "PlayerGameData": payload["PlayerGameData"],
-    }
+    if changes.weight_kg is not None:
+        profile["Weight"] = changes.weight_kg
+    if changes.height_cm is not None:
+        profile["HeightCm"] = changes.height_cm
+    if changes.ftp_watts is not None:
+        personal["FtpPlayer"] = changes.ftp_watts
     encoded: str | None = None
     failed = False
     try:
-        encoded = json.dumps(body, allow_nan=False, separators=(",", ":"))
-    except (TypeError, ValueError):
+        encoded = json.dumps(
+            {"PlayerDataStruct": data, "PlayerGameData": game},
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError, RecursionError):
         failed = True
     if failed or encoded is None:
         raise ResponseError("profile update body is not valid JSON") from None
     return encoded
+
+
+def _optional_positive(name: str, value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    if not 0 < value <= sys.float_info.max:
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    return float(value)
