@@ -22,7 +22,7 @@ from mywhoosh_api_client import (
 from mywhoosh_api_client._client import LOGIN_PATH
 from mywhoosh_api_client._session import MemorySessionStore
 
-BASE_URL = "https://example.test"
+BASE_URL = "https://services.mywhoosh.com"
 USERNAME = "rider@example.test"
 CALLER_VALUE = "secret-password"
 ACCESS = "secret-token"
@@ -40,7 +40,6 @@ def _login_client(
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
     if platform is None and device_name is None:
         client = Client(
-            base_url=BASE_URL,
             http_client=http_client,
             reauth_on_401=reauth_on_401,
             session_store=session_store,
@@ -48,7 +47,6 @@ def _login_client(
     elif platform is None:
         assert device_name is not None
         client = Client(
-            base_url=BASE_URL,
             http_client=http_client,
             device_name=device_name,
             reauth_on_401=reauth_on_401,
@@ -56,7 +54,6 @@ def _login_client(
         )
     elif device_name is None:
         client = Client(
-            base_url=BASE_URL,
             http_client=http_client,
             platform=platform,
             reauth_on_401=reauth_on_401,
@@ -64,7 +61,6 @@ def _login_client(
         )
     else:
         client = Client(
-            base_url=BASE_URL,
             http_client=http_client,
             platform=platform,
             device_name=device_name,
@@ -148,13 +144,13 @@ def test_login_sends_custom_platform_and_device_name() -> None:
 @pytest.mark.parametrize("value", ["", " Android", "Android "])
 def test_login_rejects_invalid_platform(value: str) -> None:
     with pytest.raises(ValueError, match="platform"):
-        Client(base_url=BASE_URL, platform=value)
+        Client(platform=value)
 
 
 @pytest.mark.parametrize("value", ["", " lab-client", "lab-client "])
 def test_login_rejects_invalid_device_name(value: str) -> None:
     with pytest.raises(ValueError, match="device_name"):
-        Client(base_url=BASE_URL, device_name=value)
+        Client(device_name=value)
 
 
 def test_logout_clears_the_token() -> None:
@@ -567,7 +563,7 @@ def test_login_redirect_does_not_send_password_to_another_host(status_code: int)
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((str(request.url), request.content))
-        if request.url.host == "example.test":
+        if request.url.host == "services.mywhoosh.com":
             return httpx.Response(
                 status_code,
                 headers={"Location": "https://other.example.com/steal"},
@@ -579,7 +575,7 @@ def test_login_redirect_does_not_send_password_to_another_host(status_code: int)
         base_url=BASE_URL,
         follow_redirects=True,
     )
-    client = Client(base_url=BASE_URL, http_client=http_client)
+    client = Client(http_client=http_client)
     try:
         with pytest.raises(APIError) as caught:
             client.login(USERNAME, CALLER_VALUE)

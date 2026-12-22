@@ -14,11 +14,13 @@ from mywhoosh_api_client._errors import (
     SessionStoreError,
     TransportError,
 )
-from mywhoosh_api_client._models import LoginResult
+from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult
 from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
 
 __all__ = [
     "APIError",
+    "Activity",
+    "ActivityPage",
     "AuthenticationError",
     "Client",
     "DeviceTrustError",

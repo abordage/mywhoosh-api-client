@@ -19,7 +19,7 @@ from mywhoosh_api_client._errors import (
     SessionBusyError,
     TransportError,
 )
-from mywhoosh_api_client._models import LoginResult, _LoginResponse
+from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, _LoginResponse
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
@@ -32,7 +32,9 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
+ACTIVITIES_BASE_URL = "https://service14.mywhoosh.com"
 LOGIN_PATH = "/http-service/api/login"
+ACTIVITIES_PATH = "/v2/rider/profile/activities"
 LOGIN_ACTION = 1001
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
@@ -43,6 +45,10 @@ _DEVICE_TRUST_MESSAGE = (
     "device approval required; confirm the device from the email and log in again "
     "with this client; later runs need a persistent SessionStore"
 )
+
+
+class _UnauthorizedBodyError(Exception):
+    """The activities body reported code 401."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +68,11 @@ class Client:
     defaults to ``mywhoosh-api-client``. ``user_agent_prefix`` is an optional
     ``name/version`` prefix, with an optional contact comment, prepended to the
     library User-Agent. A User-Agent on an injected ``http_client`` is replaced.
-    ``base_url`` defaults to the public API.
     """
 
     def __init__(
         self,
         *,
-        base_url: str = DEFAULT_BASE_URL,
         http_client: httpx.Client | None = None,
         timeout: httpx.Timeout | float | None = None,
         session_store: SessionStore | None = None,
@@ -81,12 +85,11 @@ class Client:
         _require_label("device_name", device_name)
         if user_agent_prefix is not None:
             validate_user_agent_prefix(user_agent_prefix)
-        self._base_url = base_url
         self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         self._lock = threading.RLock()
         self._closed = False
         self._owns_http_client = http_client is None
-        self._http = http_client if http_client is not None else httpx.Client(base_url=base_url)
+        self._http = http_client if http_client is not None else httpx.Client()
         self._session_store = session_store if session_store is not None else MemorySessionStore()
         self._platform = platform
         self._device_name = device_name
@@ -96,7 +99,7 @@ class Client:
         self._password: str | None = None
 
     def __repr__(self) -> str:
-        return f"Client({self._base_url!r})"
+        return "Client()"
 
     def __enter__(self) -> Self:
         return self
@@ -145,6 +148,32 @@ class Client:
             self._username = None
             self._password = None
 
+    def has_access_token(self) -> bool:
+        """Return whether a non-empty access token is stored.
+
+        This does not check expiry or revocation. The application must still
+        handle ``AuthenticationError`` on a later request.
+        """
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            token = self._access_token()
+            return token is not None and token != ""
+
+    def list_activities(self, *, page: int = 1, limit: int = 20) -> ActivityPage:
+        """Return one page of activities, newest first.
+
+        The server may return fewer records than ``limit``.
+        """
+        page = _require_positive_int("page", page)
+        limit = _require_positive_int("limit", limit)
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            if not self._token_present():
+                raise AuthenticationError("token is missing")
+            return self._list_activities(page, limit)
+
     def _login(self, username: str, password: str) -> LoginResult:
         device_id = self._device_id_for_login()
         body: dict[str, object] = {
@@ -163,7 +192,7 @@ class Client:
             if exc.status_code == 401:
                 raise AuthenticationError("login failed") from exc
             raise
-        payload = _json_object(response.content)
+        payload = _json_object(response.content, "login")
         message = payload.get("Message")
         if payload.get("Success") is False:
             if isinstance(message, str) and _SESSION_BUSY in message.lower():
@@ -176,9 +205,33 @@ class Client:
         try:
             parsed = _LoginResponse.model_validate(payload)
         except ValidationError as exc:
-            raise ResponseError(_incomplete_login_message(exc)) from None
+            raise ResponseError(_incomplete_message("login", exc)) from None
         self._session_store.save(Session(device_id=device_id, access_token=parsed.access_token))
         return LoginResult(whoosh_id=parsed.whoosh_id)
+
+    def _list_activities(self, page: int, limit: int) -> ActivityPage:
+        body = {"page": page, "limit": limit, "sortDate": "DESC"}
+        try:
+            return self._read_activities(body, reauth=True)
+        except _UnauthorizedBodyError:
+            if self._reauth_on_401 and self._username is not None and self._password is not None:
+                self._login(self._username, self._password)
+                try:
+                    return self._read_activities(body, reauth=False)
+                except _UnauthorizedBodyError:
+                    raise AuthenticationError("token was rejected") from None
+            raise AuthenticationError("token was rejected") from None
+
+    def _read_activities(self, body: dict[str, object], *, reauth: bool) -> ActivityPage:
+        response = self._request(
+            "POST",
+            ACTIVITIES_PATH,
+            json=body,
+            base_url=ACTIVITIES_BASE_URL,
+            retry_read=True,
+            reauth=reauth,
+        )
+        return _parse_activities(response.content)
 
     def _device_id_for_login(self) -> str:
         session = self._session_store.load()
@@ -194,6 +247,10 @@ class Client:
             return None
         return session.access_token
 
+    def _token_present(self) -> bool:
+        token = self._access_token()
+        return token is not None and token != ""
+
     def _request(
         self,
         method: str,
@@ -203,6 +260,9 @@ class Client:
         content: bytes | str | None = None,
         json: object | None = None,
         authorize: bool = True,
+        base_url: str = DEFAULT_BASE_URL,
+        retry_read: bool = False,
+        reauth: bool = True,
     ) -> Response:
         """Send one request and return its status and body."""
         with self._lock:
@@ -214,12 +274,21 @@ class Client:
                 if token is not None and "Authorization" not in request_headers:
                     request_headers["Authorization"] = f"Bearer {token}"
             try:
-                return self._send(method, url, request_headers, content, json)
+                return self._send(
+                    method,
+                    url,
+                    request_headers,
+                    content,
+                    json,
+                    base_url=base_url,
+                    retry_read=retry_read,
+                )
             except APIError as exc:
                 if exc.status_code != 401 or not authorize:
                     raise
                 if (
-                    self._reauth_on_401
+                    reauth
+                    and self._reauth_on_401
                     and self._username is not None
                     and self._password is not None
                 ):
@@ -229,7 +298,15 @@ class Client:
                     if token is not None and "Authorization" not in retry_headers:
                         retry_headers["Authorization"] = f"Bearer {token}"
                     try:
-                        return self._send(method, url, retry_headers, content, json)
+                        return self._send(
+                            method,
+                            url,
+                            retry_headers,
+                            content,
+                            json,
+                            base_url=base_url,
+                            retry_read=retry_read,
+                        )
                     except APIError as retry_exc:
                         if retry_exc.status_code == 401:
                             raise AuthenticationError("token was rejected") from retry_exc
@@ -243,18 +320,22 @@ class Client:
         headers: dict[str, str],
         content: bytes | str | None,
         json_body: object | None,
+        *,
+        base_url: str,
+        retry_read: bool,
     ) -> Response:
         with self._lock:
             response = send(
                 self._http,
                 method=method,
-                base_url=self._base_url,
+                base_url=base_url,
                 url=url,
                 headers=headers,
                 content=content,
                 json=json_body,
                 timeout=self._timeout,
                 user_agent_prefix=self._user_agent_prefix,
+                retry_read=retry_read,
             )
         return Response(status_code=response.status_code, content=response.content)
 
@@ -262,6 +343,12 @@ class Client:
 def _require_label(name: str, value: str) -> None:
     if value == "" or value.strip() != value:
         raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
+
+
+def _require_positive_int(name: str, value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be an integer greater than or equal to 1")
+    return value
 
 
 def _device_trust_required(payload: dict[str, object]) -> bool:
@@ -276,22 +363,85 @@ def _has_access_token(payload: dict[str, object]) -> bool:
     return isinstance(token, str) and token != ""
 
 
-def _json_object(content: bytes) -> dict[str, object]:
+def _json_object(content: bytes, kind: str) -> dict[str, object]:
     try:
         payload = json.loads(content)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ResponseError("login response is not JSON") from exc
+        raise ResponseError(f"{kind} response is not JSON") from exc
     if not isinstance(payload, dict):
-        raise ResponseError("login response is not an object")
+        raise ResponseError(f"{kind} response is not an object")
     return payload
 
 
-def _incomplete_login_message(exc: ValidationError) -> str:
+def _incomplete_message(kind: str, exc: ValidationError) -> str:
+    details: list[str] = []
+    for error in exc.errors():
+        loc = ".".join(str(part) for part in error.get("loc", ()))
+        error_kind = str(error.get("type", "invalid"))
+        details.append(f"{loc}:{error_kind}" if loc else error_kind)
+    if not details:
+        return f"{kind} response is incomplete"
+    return f"{kind} response is incomplete: " + ", ".join(details)
+
+
+def _int_code(payload: dict[str, object]) -> int | None:
+    code = payload.get("code")
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    return None
+
+
+def _optional_page_int(data: dict[str, object], key: str) -> int | None:
+    if key not in data or data[key] is None:
+        return None
+    value = data[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ResponseError(f"activities response is incomplete: data.{key}:int_type")
+    return value
+
+
+def _parse_activities(content: bytes) -> ActivityPage:
+    payload = _json_object(content, "activities")
+    code = _int_code(payload)
+    if code == 401:
+        raise _UnauthorizedBodyError
+    if payload.get("error") is True:
+        if code is None:
+            raise ResponseError("activities response failed")
+        raise ResponseError(f"activities response failed with code {code}")
+    if code is not None and code != 200:
+        raise ResponseError(f"activities response failed with code {code}")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise ResponseError("activities response is incomplete: data:dict_type")
+    results = data.get("results")
+    if not isinstance(results, list):
+        raise ResponseError("activities response is incomplete: data.results:list_type")
+    activities: list[Activity] = []
+    for index, item in enumerate(results):
+        if not isinstance(item, dict):
+            raise ResponseError(
+                f"activities response is incomplete: data.results.{index}:dict_type"
+            )
+        try:
+            activities.append(Activity.model_validate(item))
+        except ValidationError as exc:
+            raise ResponseError(_incomplete_record_message(index, exc)) from None
+    return ActivityPage(
+        activities=tuple(activities),
+        current_page=_optional_page_int(data, "currentPage"),
+        total_pages=_optional_page_int(data, "totalPages"),
+        total_count=_optional_page_int(data, "totalCount"),
+    )
+
+
+def _incomplete_record_message(index: int, exc: ValidationError) -> str:
     details: list[str] = []
     for error in exc.errors():
         loc = ".".join(str(part) for part in error.get("loc", ()))
         kind = str(error.get("type", "invalid"))
-        details.append(f"{loc}:{kind}" if loc else kind)
+        suffix = f"{loc}:{kind}" if loc else kind
+        details.append(f"data.results.{index}.{suffix}")
     if not details:
-        return "login response is incomplete"
-    return "login response is incomplete: " + ", ".join(details)
+        return "activities response is incomplete"
+    return "activities response is incomplete: " + ", ".join(details)
