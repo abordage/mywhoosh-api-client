@@ -46,13 +46,20 @@ the library link. The prefix looks like `my-app/1.0` or
 this header. A `User-Agent` set on an injected `http_client` is replaced by
 the library header.
 
+A published application should set `device_name` to its own name. Otherwise the
+confirmation email and the device list show `mywhoosh-api-client`, and the user
+may not recognise the login. The default stays `mywhoosh-api-client`. Store the
+session under the application's own path, for example
+`~/.config/my-app/mywhoosh-session`. Copying one example path into two
+applications would share one file, one device id and one token.
+
 ```python
 from pathlib import Path
 
 from mywhoosh_api_client import Client, DeviceTrustError, FileSessionStore
 
-store = FileSessionStore(Path.home() / ".config" / "mywhoosh-api-client" / "session")
-with Client(session_store=store) as client:
+store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
+with Client(session_store=store, device_name="my-app") as client:
     try:
         result = client.login("rider@example.com", "password-from-the-caller")
     except DeviceTrustError:
@@ -118,10 +125,18 @@ uv run mypy
 uv run pytest --cov
 ```
 
-Commits, pull requests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
 Security reports: [SECURITY.md](SECURITY.md).
 Release notes: [CHANGELOG.md](CHANGELOG.md).
 
+## Contributing
+
+Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+
+## Credits
+
+- [Pavel Bychko](https://github.com/abordage)
+- [All Contributors](https://github.com/abordage/mywhoosh-api-client/graphs/contributors)
+
 ## License
 
-[MIT](LICENSE).
+The MIT License (MIT). Please see [License File](LICENSE) for more information.
