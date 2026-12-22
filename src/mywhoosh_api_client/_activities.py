@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from mywhoosh_api_client._errors import ResponseError
+from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
 from mywhoosh_api_client._models import Activity, ActivityPage
 from mywhoosh_api_client._payload import incomplete_message, int_code, json_object
 
@@ -13,16 +13,12 @@ ACTIVITIES_PATH = "/v2/rider/profile/activities"
 DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 
 
-class UnauthorizedBodyError(Exception):
-    """The activities or download body reported code 401."""
-
-
 def parse_activities(content: bytes) -> ActivityPage:
     """Return one activity page from a list response."""
     payload = json_object(content, "activities")
     code = int_code(payload)
     if code == 401:
-        raise UnauthorizedBodyError
+        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if payload.get("error") is True:
         if code is None:
             raise ResponseError("activities response failed")
@@ -67,7 +63,7 @@ def parse_download_url(content: bytes) -> str:
     payload = json_object(content, "download")
     code = int_code(payload)
     if code == 401:
-        raise UnauthorizedBodyError
+        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if payload.get("error") is True:
         if code is None:
             raise ResponseError("download response failed")

@@ -15,7 +15,8 @@ from mywhoosh_api_client import (
     ResponseError,
     Session,
 )
-from mywhoosh_api_client._client import LOGIN_PATH, PROFILE_ACTION, PROFILE_PATH
+from mywhoosh_api_client._login import LOGIN_PATH
+from mywhoosh_api_client._profile import PROFILE_ACTION, PROFILE_PATH
 from mywhoosh_api_client._session import MemorySessionStore
 
 USERNAME = "rider@example.test"

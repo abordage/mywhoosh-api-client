@@ -5,30 +5,29 @@ from __future__ import annotations
 import threading
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn, Self, TypeVar
+from typing import TYPE_CHECKING, Self, TypeVar
 
 import httpx
 
 from mywhoosh_api_client._activities import (
     ACTIVITIES_BASE_URL,
-    UnauthorizedBodyError,
+    ACTIVITIES_PATH,
+    DOWNLOAD_PATH,
     parse_activities,
     parse_download_url,
 )
-from mywhoosh_api_client._activities import ACTIVITIES_PATH as ACTIVITIES_PATH
-from mywhoosh_api_client._activities import DOWNLOAD_PATH as DOWNLOAD_PATH
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
     ResponseError,
+    TokenRejectedError,
     TransportError,
 )
 from mywhoosh_api_client._file import download_fit_file
-from mywhoosh_api_client._login import LOGIN_ACTION, parse_login
-from mywhoosh_api_client._login import LOGIN_PATH as LOGIN_PATH
+from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, Profile
 from mywhoosh_api_client._payload import json_object
-from mywhoosh_api_client._profile import parse_profile
+from mywhoosh_api_client._profile import PROFILE_ACTION, PROFILE_PATH, parse_profile
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
@@ -42,23 +41,12 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
-PROFILE_PATH = "/http-service/v1/player/player-data"
-PROFILE_ACTION = 1052
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
     "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
 _T = TypeVar("_T")
-
-
-class _TokenRejectedError(Exception):
-    """The server rejected the stored token."""
-
-    def __init__(self, status_code: int, *, cause: BaseException | None) -> None:
-        super().__init__(status_code)
-        self.status_code = status_code
-        self.cause = cause
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,8 +93,7 @@ class Client:
         self._device_name = device_name
         self._user_agent_prefix = user_agent_prefix
         self._reauth_on_401 = reauth_on_401
-        self._username: str | None = None
-        self._password: str | None = None
+        self._credentials: tuple[str, str] | None = None
 
     def __repr__(self) -> str:
         return "Client()"
@@ -128,8 +115,7 @@ class Client:
             if self._closed:
                 return
             self._closed = True
-            self._password = None
-            self._username = None
+            self._credentials = None
             if self._owns_http_client:
                 self._http.close()
 
@@ -138,12 +124,7 @@ class Client:
         with self._lock:
             self._require_ready()
             result = self._login(username, password)
-            if self._reauth_on_401:
-                self._username = username
-                self._password = password
-            else:
-                self._username = None
-                self._password = None
+            self._credentials = (username, password) if self._reauth_on_401 else None
             return result
 
     def logout(self) -> None:
@@ -158,8 +139,7 @@ class Client:
                 session.access_token is not None or session.whoosh_id is not None
             ):
                 self._session_store.save(Session(device_id=session.device_id))
-            self._username = None
-            self._password = None
+            self._credentials = None
 
     def has_access_token(self) -> bool:
         """Return whether a non-empty access token is stored.
@@ -185,7 +165,7 @@ class Client:
         limit = _require_positive_int("limit", limit)
         with self._lock:
             self._require_ready(token=True)
-            return self._list_activities(page, limit)
+            return self._with_reauth(lambda: self._read_activities(page, limit))
 
     def download_fit(self, activity: Activity) -> bytes:
         """Download the original FIT file of one activity.
@@ -197,10 +177,10 @@ class Client:
         """
         with self._lock:
             self._require_ready(token=True)
-            if activity.activity_file_id is None or activity.activity_file_id == "":
+            file_id = activity.activity_file_id
+            if file_id is None or file_id == "":
                 raise ValueError("activity has no activity_file_id")
-            self._whoosh_id()
-            return self._download_fit(activity)
+            return self._with_reauth(lambda: self._read_fit(file_id))
 
     def get_profile(self) -> Profile:
         """Return the account profile.
@@ -216,8 +196,7 @@ class Client:
         """
         with self._lock:
             self._require_ready(token=True)
-            self._whoosh_id()
-            return self._get_profile()
+            return self._with_reauth(self._read_profile)
 
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
@@ -289,12 +268,6 @@ class Client:
         )
         return LoginResult(whoosh_id=whoosh_id)
 
-    def _list_activities(self, page: int, limit: int) -> ActivityPage:
-        def operation() -> ActivityPage:
-            return self._read_activities(page, limit)
-
-        return self._with_reauth(operation)
-
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
         response = self._authorized_request(
             "POST",
@@ -303,51 +276,29 @@ class Client:
             base_url=ACTIVITIES_BASE_URL,
             retry=RetryPolicy.READ,
         )
-        try:
-            return parse_activities(response.content)
-        except UnauthorizedBodyError:
-            raise _TokenRejectedError(401, cause=None) from None
+        return parse_activities(response.content)
 
-    def _get_profile(self) -> Profile:
-        def operation() -> Profile:
-            session = self._session_store.load()
-            if session is None or session.whoosh_id is None or session.whoosh_id == "":
-                raise AuthenticationError(_MISSING_WHOOSH_ID) from None
-            body = {
-                "WhooshId": session.whoosh_id,
-                "Action": PROFILE_ACTION,
-                "CorrelationId": str(uuid.uuid4()),
-                "DeviceId": session.device_id,
-                "Authorization": "",
-            }
-            return self._read_profile(body)
-
-        return self._with_reauth(operation)
-
-    def _read_profile(self, body: dict[str, object]) -> Profile:
-        try:
-            response = self._request(
-                "POST",
-                PROFILE_PATH,
-                json=body,
-                retry=RetryPolicy.READ,
-            )
-        except APIError as exc:
-            if exc.status_code in {401, 426}:
-                raise _TokenRejectedError(exc.status_code, cause=exc) from None
-            raise
+    def _read_profile(self) -> Profile:
+        session = self._session_store.load()
+        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+            raise AuthenticationError(_MISSING_WHOOSH_ID)
+        body = {
+            "WhooshId": session.whoosh_id,
+            "Action": PROFILE_ACTION,
+            "CorrelationId": str(uuid.uuid4()),
+            "DeviceId": session.device_id,
+            "Authorization": "",
+        }
+        response = self._authorized_request(
+            "POST",
+            PROFILE_PATH,
+            json=body,
+            retry=RetryPolicy.READ,
+            rejected=frozenset({426}),
+        )
         return parse_profile(json_object(response.content, "profile"))
 
-    def _download_fit(self, activity: Activity) -> bytes:
-        def operation() -> bytes:
-            return self._read_fit(activity)
-
-        return self._with_reauth(operation)
-
-    def _read_fit(self, activity: Activity) -> bytes:
-        file_id = activity.activity_file_id
-        if file_id is None or file_id == "":
-            raise ValueError("activity has no activity_file_id")
+    def _read_fit(self, file_id: str) -> bytes:
         response = self._authorized_request(
             "POST",
             DOWNLOAD_PATH,
@@ -355,10 +306,7 @@ class Client:
             base_url=ACTIVITIES_BASE_URL,
             retry=RetryPolicy.READ,
         )
-        try:
-            url = parse_download_url(response.content)
-        except UnauthorizedBodyError:
-            raise _TokenRejectedError(401, cause=None) from None
+        url = parse_download_url(response.content)
         return download_fit_file(
             self._http,
             url,
@@ -367,32 +315,17 @@ class Client:
         )
 
     def _with_reauth(self, operation: Callable[[], _T]) -> _T:
-        rejected: _TokenRejectedError | None = None
         try:
             return operation()
-        except _TokenRejectedError as exc:
+        except TokenRejectedError as exc:
             rejected = exc
-        if rejected is None:
-            raise AuthenticationError("token was rejected")
-        if not self._can_reauth():
-            _raise_token_rejected(rejected)
-        username = self._username
-        password = self._password
-        if username is None or password is None:
-            raise AuthenticationError("token was rejected")
-        self._login(username, password)
-        rejected = None
-        try:
-            return operation()
-        except _TokenRejectedError as exc:
-            rejected = exc
-        if rejected is None:
-            raise AuthenticationError("token was rejected")
-        _raise_token_rejected(rejected)
-        raise AuthenticationError("token was rejected")
-
-    def _can_reauth(self) -> bool:
-        return self._reauth_on_401 and self._username is not None and self._password is not None
+        if self._credentials is not None:
+            self._login(*self._credentials)
+            try:
+                return operation()
+            except TokenRejectedError as exc:
+                rejected = exc
+        raise rejected.error from rejected.__cause__
 
     def _whoosh_id(self) -> str:
         session = self._session_store.load()
@@ -432,12 +365,15 @@ class Client:
         json: object | None,
         retry: RetryPolicy,
         base_url: str = DEFAULT_BASE_URL,
+        rejected: frozenset[int] = frozenset(),
     ) -> Response:
         try:
             return self._request(method, url, json=json, base_url=base_url, retry=retry)
         except APIError as exc:
             if exc.status_code == 401:
-                raise _TokenRejectedError(401, cause=exc) from None
+                raise TokenRejectedError(AuthenticationError("token was rejected")) from exc
+            if exc.status_code in rejected:
+                raise TokenRejectedError(exc) from None
             raise
 
     def _request(
@@ -459,52 +395,18 @@ class Client:
                 token = self._access_token()
                 if token is not None:
                     request_headers["Authorization"] = f"Bearer {token}"
-            return self._send(
-                method,
-                url,
-                request_headers,
-                json,
-                base_url=base_url,
-                retry=retry,
-            )
-
-    def _send(
-        self,
-        method: str,
-        url: str,
-        headers: dict[str, str],
-        json_body: object | None,
-        *,
-        base_url: str,
-        retry: RetryPolicy,
-    ) -> Response:
-        with self._lock:
             response = send(
                 self._http,
                 method=method,
                 base_url=base_url,
                 url=url,
-                headers=headers,
-                content=None,
-                json=json_body,
+                headers=request_headers,
+                json=json,
                 timeout=self._timeout,
                 user_agent_prefix=self._user_agent_prefix,
                 retry=retry,
             )
         return Response(status_code=response.status_code, content=response.content)
-
-
-def _raise_token_rejected(rejected: _TokenRejectedError) -> NoReturn:
-    if rejected.status_code == 426:
-        if rejected.cause is not None:
-            raise APIError(
-                "request failed with status 426",
-                status_code=426,
-            ) from rejected.cause
-        raise APIError("request failed with status 426", status_code=426)
-    if rejected.cause is not None:
-        raise AuthenticationError("token was rejected") from rejected.cause
-    raise AuthenticationError("token was rejected") from None
 
 
 def _require_label(name: str, value: str) -> None:
