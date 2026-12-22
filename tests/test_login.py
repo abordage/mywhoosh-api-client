@@ -183,8 +183,32 @@ def test_session_busy_response_raises_session_busy_error() -> None:
         )
 
     client, http_client = _login_client(handler)
-    with pytest.raises(SessionBusyError, match="open session"):
+    with pytest.raises(SessionBusyError, match="open session") as caught:
         client.login(USERNAME, CALLER_VALUE)
+    assert isinstance(caught.value, AuthenticationError)
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"Success": False, "LoginType": 4},
+        {
+            "Success": False,
+            "LoginType": 4,
+            "Message": "You are already logged in from another device",
+        },
+    ],
+)
+def test_login_type_4_raises_session_busy_error(payload: dict[str, object]) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(AuthenticationError, match="open session") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    assert isinstance(caught.value, SessionBusyError)
     client.close()
     http_client.close()
 

@@ -39,6 +39,7 @@ LOGIN_ACTION = 1001
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _SESSION_BUSY = "already logged in"
+_SESSION_BUSY_LOGIN_TYPE = 4
 _DEVICE_TRUST = "device trust"
 _DEVICE_TRUST_LOGIN_TYPE = 6
 _DEVICE_TRUST_MESSAGE = (
@@ -193,9 +194,8 @@ class Client:
                 raise AuthenticationError("login failed") from exc
             raise
         payload = _json_object(response.content, "login")
-        message = payload.get("Message")
         if payload.get("Success") is False:
-            if isinstance(message, str) and _SESSION_BUSY in message.lower():
+            if _session_busy(payload):
                 raise SessionBusyError("account already has an open session")
             if _device_trust_required(payload):
                 raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
@@ -353,6 +353,18 @@ def _require_positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be an integer greater than or equal to 1")
     return value
+
+
+def _session_busy(payload: dict[str, object]) -> bool:
+    login_type = payload.get("LoginType")
+    if (
+        isinstance(login_type, int)
+        and not isinstance(login_type, bool)
+        and login_type == _SESSION_BUSY_LOGIN_TYPE
+    ):
+        return True
+    message = payload.get("Message")
+    return isinstance(message, str) and _SESSION_BUSY in message.lower()
 
 
 def _device_trust_required(payload: dict[str, object]) -> bool:

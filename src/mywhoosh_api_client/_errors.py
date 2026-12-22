@@ -13,7 +13,7 @@ class DeviceTrustError(AuthenticationError):
     """Login needs the device to be approved by email."""
 
 
-class SessionBusyError(MyWhooshError):
+class SessionBusyError(AuthenticationError):
     """The account already has an open session."""
 
 
