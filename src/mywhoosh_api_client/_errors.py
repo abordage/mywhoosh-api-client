@@ -49,3 +49,11 @@ class TransportError(MyWhooshError):
 
 class ResponseError(MyWhooshError):
     """The server returned a response that could not be parsed."""
+
+
+class TokenRejectedError(Exception):
+    """Internal signal that the stored token was rejected."""
+
+    def __init__(self, error: MyWhooshError) -> None:
+        super().__init__()
+        self.error = error

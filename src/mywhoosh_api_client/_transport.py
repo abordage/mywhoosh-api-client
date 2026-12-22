@@ -7,6 +7,7 @@ import re
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from enum import StrEnum
 from importlib.metadata import version
 
 import httpx
@@ -19,8 +20,17 @@ DEFAULT_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT_SECONDS = 60.0
 BACKOFF_BASE_SECONDS = 0.5
-RETRY_ON_UNAVAILABLE = frozenset({"GET", "PUT", "DELETE"})
 ALLOWED_HOSTS = frozenset({"services.mywhoosh.com", "service14.mywhoosh.com"})
+
+
+class RetryPolicy(StrEnum):
+    """Retry rule for one operation. The HTTP method does not choose it."""
+
+    READ = "read"
+    RATE_LIMIT_ONLY = "rate_limit_only"
+    NEVER = "never"
+
+
 _UA_PART = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
 _UA_COMMENT = r"[\x20-\x27\x2A-\x5B\x5D-\x7E]+"
 _PREFIX_RE = re.compile(rf"^{_UA_PART}/{_UA_PART}(?: \({_UA_COMMENT}\))?$")
@@ -101,21 +111,21 @@ def send(
     base_url: str,
     url: str,
     headers: dict[str, str],
-    content: bytes | str | None,
     json: object | None,
     timeout: httpx.Timeout | float,
     user_agent_prefix: str | None = None,
-    retry_read: bool = False,
+    retry: RetryPolicy,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
-    retry_unavailable = method in RETRY_ON_UNAVAILABLE or retry_read
+    retry_unavailable = retry is RetryPolicy.READ
+    attempts = 1 if retry is RetryPolicy.NEVER else MAX_ATTEMPTS
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
     request_headers["User-Agent"] = _user_agent(user_agent_prefix)
     path = _log_path(url)
     waited = 0.0
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    for attempt in range(1, attempts + 1):
         logger.debug("request %s %s attempt %s", method, path, attempt)
         response: httpx.Response | None = None
         failure = "request failed"
@@ -126,7 +136,6 @@ def send(
                 method,
                 target,
                 headers=request_headers,
-                content=content,
                 json=json,
                 timeout=timeout,
                 follow_redirects=False,
@@ -144,10 +153,10 @@ def send(
         else:
             logger.debug("response %s %s status %s", method, path, response.status_code)
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-            retryable = response.status_code == 429 or (
-                response.status_code == 503 and retry_unavailable
+            retryable = retry is not RetryPolicy.NEVER and (
+                response.status_code == 429 or (response.status_code == 503 and retry_unavailable)
             )
-            if not (retryable and attempt < MAX_ATTEMPTS):
+            if not (retryable and attempt < attempts):
                 if response.status_code == 429:
                     raise RateLimitError(
                         "rate limited",
@@ -160,7 +169,7 @@ def send(
                         status_code=response.status_code,
                     )
                 return response
-        if retryable and attempt < MAX_ATTEMPTS:
+        if retryable and attempt < attempts:
             delay = retry_after if retry_after is not None else _backoff(attempt)
             if waited + delay > MAX_RETRY_WAIT_SECONDS:
                 if response is None:

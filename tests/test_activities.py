@@ -17,7 +17,8 @@ from mywhoosh_api_client import (
     SessionBusyError,
     TransportError,
 )
-from mywhoosh_api_client._client import ACTIVITIES_PATH, LOGIN_PATH
+from mywhoosh_api_client._activities import ACTIVITIES_PATH
+from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._session import MemorySessionStore
 
 USERNAME = "rider@example.test"

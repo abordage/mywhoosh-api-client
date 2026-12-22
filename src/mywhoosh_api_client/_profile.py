@@ -8,6 +8,9 @@ from datetime import date, timedelta
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import BestPower, Gender, PowerPassport, Profile, ProfileTotals
 
+PROFILE_PATH = "/http-service/v1/player/player-data"
+PROFILE_ACTION = 1052
+
 _BEST_POWER = (
     ("BestPower5Second", "seconds_5"),
     ("BestPower30Second", "seconds_30"),

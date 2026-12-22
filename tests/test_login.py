@@ -19,7 +19,7 @@ from mywhoosh_api_client import (
     SessionBusyError,
     TransportError,
 )
-from mywhoosh_api_client._client import LOGIN_PATH
+from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._session import MemorySessionStore
 
 BASE_URL = "https://services.mywhoosh.com"
@@ -153,6 +153,13 @@ def test_login_rejects_invalid_device_name(value: str) -> None:
         Client(device_name=value)
 
 
+def _empty_page() -> dict[str, object]:
+    return {
+        "code": 200,
+        "data": {"results": [], "currentPage": 1, "totalPages": 1, "totalCount": 0},
+    }
+
+
 def test_logout_clears_the_token() -> None:
     seen: list[str | None] = []
 
@@ -160,14 +167,15 @@ def test_logout_clears_the_token() -> None:
         if request.url.path == LOGIN_PATH:
             return httpx.Response(200, json=_success_body())
         seen.append(request.headers.get("Authorization"))
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_empty_page())
 
     client, http_client = _login_client(handler)
     client.login(USERNAME, CALLER_VALUE)
-    client._request("GET", "/later")
+    client.list_activities()
     client.logout()
-    client._request("GET", "/later")
-    assert seen == [f"Bearer {ACCESS}", None]
+    with pytest.raises(AuthenticationError, match="token is missing"):
+        client.list_activities()
+    assert seen == [f"Bearer {ACCESS}"]
     client.close()
     http_client.close()
 
@@ -252,7 +260,7 @@ def test_401_without_reauth_does_not_log_in_again() -> None:
     client, http_client = _login_client(handler)
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
-        client._request("GET", "/later")
+        client.list_activities()
     assert calls == {"login": 1, "later": 1}
     client.close()
     http_client.close()
@@ -268,12 +276,12 @@ def test_401_with_reauth_logs_in_once_more() -> None:
         calls["later"] += 1
         if calls["later"] == 1:
             return httpx.Response(401)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_empty_page())
 
     client, http_client = _login_client(handler, reauth_on_401=True)
     client.login(USERNAME, CALLER_VALUE)
-    response = client._request("GET", "/later")
-    assert response.status_code == 200
+    page = client.list_activities()
+    assert page.activities == ()
     assert calls == {"login": 2, "later": 2}
     client.close()
     http_client.close()
@@ -382,7 +390,7 @@ def test_reauth_retry_keeps_a_non_401_api_error() -> None:
     client, http_client = _login_client(handler, reauth_on_401=True)
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(APIError, match="500"):
-        client._request("GET", "/later")
+        client.list_activities()
     client.close()
     http_client.close()
 
@@ -396,7 +404,7 @@ def test_reauth_still_fails_when_retry_is_unauthorized() -> None:
     client, http_client = _login_client(handler, reauth_on_401=True)
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
-        client._request("GET", "/later")
+        client.list_activities()
     client.close()
     http_client.close()
 

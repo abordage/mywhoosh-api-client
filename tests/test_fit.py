@@ -18,8 +18,9 @@ from mywhoosh_api_client import (
     Session,
     TransportError,
 )
-from mywhoosh_api_client._client import DOWNLOAD_PATH, LOGIN_PATH
+from mywhoosh_api_client._activities import DOWNLOAD_PATH
 from mywhoosh_api_client._file import MAX_FILE_BYTES
+from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._session import MemorySessionStore, SessionStore
 
 USERNAME = "rider@example.test"
