@@ -30,7 +30,7 @@ print(profile.ftp_watts, profile.best_power.minutes_20, profile.totals.ride_time
 
 `level` and `xp` are the cycling values. Running and rowing have their own level and XP since [MyWhoosh 5.8.0](https://mywhoosh.com/mywhoosh-5-8-0-more-ways-to-row-more-ways-to-progress/).
 
-A missing key or `null` is `None`. A wrong type, a boolean, NaN, infinity or a negative measure raises `ResponseError` with the field name and without the value.
+A missing value is `None`. An invalid value raises `ResponseError` that names the field and does not include the value.
 
 ## Update
 
@@ -49,6 +49,6 @@ Weight and height verified by MyWhoosh for racing are not affected.
 
 If the requested fields already match, no write is sent.
 
-An update is never repeated automatically. After `TransportError` or a 5xx `APIError` it may or may not have been applied: call `get_profile()` to check.
+An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. After `TransportError` or a 5xx `APIError` it may or may not have been applied: call `get_profile()` to check.
 
 If the write succeeded and the confirming read failed, the method raises `ResponseError` with `profile update was sent but not confirmed`. If the confirming read succeeded and a requested field does not match, the method raises `ResponseError` with `profile update was not confirmed` and the field name.

@@ -22,15 +22,13 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 
 ## Retries
 
-The HTTP method does not choose retries. Each operation has its own rule.
-
 | Operation | Retries |
 | --- | --- |
 | `login` | HTTP 429 only, up to 3 attempts |
 | `list_activities`, `iter_activities`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | `download_fit` address request and FIT file download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
-| Profile update | Never repeated automatically |
+| Profile update | An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. |
 
 The 60 second limit is the sum of waits across all attempts of one request, not the length of one wait. `Retry-After` is honoured when the sum still fits that limit.
 
-On HTTP 401 the client does not log in again unless `reauth_on_401=True`. Details are in [sessions](sessions.md).
+Re-login after a rejected token is described in [sessions](sessions.md).

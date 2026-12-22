@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
-Unofficial Python client for a MyWhoosh account.
+Python client for a MyWhoosh account: activities, FIT files and profile.
 
 This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
@@ -25,7 +25,7 @@ pip install mywhoosh-api-client
 
 ## Quick start
 
-Close the official MyWhoosh app before logging in. The caller passes the password. The library does not search the environment or the keychain for it.
+Close the official MyWhoosh app before logging in. Pass the email and password to `login`. The library never reads them from anywhere else.
 
 On the first run, `login()` raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then run the program again with the same session store.
 

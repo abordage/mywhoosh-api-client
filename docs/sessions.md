@@ -1,22 +1,8 @@
 # Sessions and devices
 
-## Password
-
-The caller passes the password to `login`. The library does not search the environment or the keychain for it.
-
-A published application must not collect other people's MyWhoosh passwords.
-
-The application may read the email and password from the environment and pass them to `login`. Environment variables are visible to other processes of the same user. A service should read a `0600` file or systemd credentials instead.
-
-```python
-import os
-
-client.login(os.environ["MYWHOOSH_USERNAME"], os.environ["MYWHOOSH_PASSWORD"])
-```
-
 ## First login
 
-Close the official MyWhoosh app before logging in with this client.
+Close the official MyWhoosh app before logging in with this client. Log in once and keep the session.
 
 On the first login, `login()` raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then log in again with the same session store.
 
@@ -40,33 +26,32 @@ with Client(session_store=store, device_name="my-app") as client:
     try:
         if not client.has_access_token():
             client.login("rider@example.com", "password-from-the-caller")
-        page = client.list_activities()
+        try:
+            page = client.list_activities()
+        except AuthenticationError:
+            client.login("rider@example.com", "password-from-the-caller")
+            page = client.list_activities()
     except DeviceTrustError:
-        raise SystemExit(
-            "Approve the device from the MyWhoosh email, then run this example again."
-        ) from None
+        raise SystemExit("Approve the device from the MyWhoosh email, then run again.") from None
     except SessionBusyError:
-        raise SystemExit("Close the official app, wait, then run this example again.") from None
-    except AuthenticationError:
-        client.login("rider@example.com", "password-from-the-caller")
-        page = client.list_activities()
+        raise SystemExit("Close the official app, wait, then run again.") from None
     for activity in page.activities:
         print(activity.id, activity.title, activity.distance_km, activity.duration)
 ```
 
-## Platform and device name
+## Password
 
-`platform` defaults to `Android`. `device_name` defaults to `mywhoosh-api-client`.
+Pass the email and password to `login`. The library never reads them from anywhere else.
 
-A published application should set `device_name` to its own name. Otherwise the confirmation email and the device list show `mywhoosh-api-client`.
+A published application must not collect other people's MyWhoosh passwords.
 
-## User-Agent
+The application may read the email and password from the environment and pass them to `login`. Environment variables are visible to other processes of the same user. A service should read a `0600` file or systemd credentials instead.
 
-A published application should set `user_agent_prefix` to its name, version and contact address. Without that prefix the service owner sees only the library link.
+```python
+import os
 
-The prefix looks like `my-app/1.0` or `my-app/1.0 (+https://example.com/contact)`. Do not put user personal data in this header.
-
-A `User-Agent` set on an injected `http_client` is replaced by the library header. The library header is `mywhoosh-api-client/<version> (+https://github.com/abordage/mywhoosh-api-client)`.
+client.login(os.environ["MYWHOOSH_USERNAME"], os.environ["MYWHOOSH_PASSWORD"])
+```
 
 ## Session store
 
@@ -76,7 +61,7 @@ A new device id is saved before the login request. After the device is approved,
 
 An account allows at most 5 devices. Without a persistent `SessionStore` each run is a new device and a new confirmation email. The default store keeps the device id only in memory.
 
-The session holds the device id, the access token and `whoosh_id`. An older file without `whoosh_id` still loads.
+The session holds the device id, the access token and `whoosh_id`.
 
 `download_fit`, `get_profile` and `update_profile` need `whoosh_id`. A custom `SessionStore` must save that field. If it is missing, log in again with a store that keeps `whoosh_id`. A missing token or `whoosh_id` raises `AuthenticationError`.
 
@@ -112,30 +97,30 @@ class AppSessionStore:
 
 Keep `device_id`, `access_token` and `whoosh_id`. A store that drops `whoosh_id` cannot download a FIT file or read the profile.
 
-## Token
+## Token and re-login
 
 `has_access_token` reports whether a token is stored. It does not check expiry or revocation. Handle `AuthenticationError` on a later request.
 
-## Login result
+A rejected token raises `AuthenticationError`. The client does not log in again unless `reauth_on_401=True`. The default is off.
 
-`login` returns `LoginResult` with `whoosh_id`. The access token stays in the session store.
+`reauth_on_401` works only after `login()` in the same process. A saved session alone does not give the client a password to log in again.
 
-A response that is not JSON, is not an object, or does not match the login model raises `ResponseError`. Login refusals are listed in [errors](errors.md).
+With the official app open, a re-login is refused.
+
+Details are in [errors](errors.md).
 
 ## Logout
 
 `logout()` only clears the local session. The device id stays. To revoke access, remove the device in the MyWhoosh app.
 
-## Re-login
+## Device name and User-Agent
 
-On HTTP 401 the client does not log in again unless `reauth_on_401=True`. The default is off.
+A published application should set `device_name` to its own name. Otherwise the confirmation email and the device list show the library name.
 
-`reauth_on_401` works only after `login()` in the same process. A saved session alone does not give the client a password to log in again.
+A published application should set `user_agent_prefix` to its name, version and contact address. Without that prefix the service owner sees only the library link.
 
-With the official app open, a re-login is refused. A missing `whoosh_id` does not trigger that re-login.
+The prefix looks like `my-app/1.0` or `my-app/1.0 (+https://example.com/contact)`. Do not put user personal data in this header.
 
-A rejected token raises `AuthenticationError`. Details are in [errors](errors.md).
+A `User-Agent` set on an injected `http_client` is replaced by the library header. The library header is `mywhoosh-api-client/<version> (+https://github.com/abordage/mywhoosh-api-client)`.
 
-## Official app
-
-Log in once with the official app closed and keep the session. Close the app before logging in with this client.
+Default values are in [configuration](configuration.md).

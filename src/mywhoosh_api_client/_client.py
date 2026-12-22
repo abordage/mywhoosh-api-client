@@ -156,7 +156,8 @@ class Client:
             DeviceTrustError: The device must be approved by email.
             SessionBusyError: The account already has an open session.
             AuthenticationError: Login failed.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
@@ -222,7 +223,8 @@ class Client:
         Raises:
             ValueError: ``page`` or ``limit`` is not an integer of at least 1.
             AuthenticationError: The token is missing or was rejected.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
@@ -253,7 +255,8 @@ class Client:
             ValueError: The activity has no ``activity_file_id``.
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
@@ -283,7 +286,8 @@ class Client:
         Raises:
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
@@ -310,11 +314,13 @@ class Client:
         changes made between the read and the write are lost. Weight and
         height verified by MyWhoosh for racing are not affected.
 
-        An update is never repeated automatically. After ``TransportError`` or
-        a 5xx ``APIError`` it may or may not have been applied: call
-        ``get_profile()`` to check. A rejected token raises
-        ``AuthenticationError``. A failed confirming read raises
-        ``ResponseError``.
+        An update is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
+        once more after a rejected token, because the server did not apply
+        the first one. After ``TransportError`` or a 5xx ``APIError`` it may
+        or may not have been applied: call ``get_profile()`` to check. A
+        rejected token raises ``AuthenticationError``. A failed confirming
+        read raises ``ResponseError``.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
@@ -329,7 +335,8 @@ class Client:
                 greater than zero.
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
@@ -345,18 +352,18 @@ class Client:
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
 
-        The first request is sent on the first ``next()``. A repeated ``id`` is
-        skipped. Reading stops when the requested page is greater than or equal
-        to ``total_pages``, or when a page is empty. If an activity is deleted
-        while reading, a record can be skipped or the next request can raise
-        ``ResponseError``. Start the read again in that case.
+        Pages are requested as you read. An activity that appears twice is
+        returned once. Incomplete paging data raises ``ResponseError``. If an
+        activity is deleted while reading, a record can be skipped or the next
+        request can raise ``ResponseError``. Start the read again in that case.
 
         Yields:
             Each activity, newest first.
 
         Raises:
             AuthenticationError: The token is missing or was rejected.
-            RateLimitError: The server asked to wait longer than the retry limit.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
