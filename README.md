@@ -23,7 +23,8 @@ read returned activity identifiers, titles, types, start times, distance
 and duration. Distance is kilometres, checked against the official app on
 one activity on 2026-12-22. Duration is the value reported by the server
 and may differ from the duration shown in the app. A live download of one
-activity returned a FIT file.
+activity returned a FIT file. A live read of every page used the server
+page counters; the server chose the page size and ignored `limit`.
 
 ## Requirements
 
@@ -75,10 +76,10 @@ with Client(session_store=store, device_name="my-app") as client:
         if not client.has_access_token():
             client.login("rider@example.com", "password-from-the-caller")
         try:
-            page = client.list_activities()
+            activities = list(client.iter_activities())
         except AuthenticationError:
             client.login("rider@example.com", "password-from-the-caller")
-            page = client.list_activities()
+            activities = list(client.iter_activities())
     except SessionBusyError:
         raise SystemExit(
             "Close the official app, wait about a minute, then run this example again."
@@ -87,7 +88,7 @@ with Client(session_store=store, device_name="my-app") as client:
         raise SystemExit(
             "Approve the device from the MyWhoosh email, then run this example again."
         ) from None
-    for activity in page.activities:
+    for activity in activities:
         print(activity.id, activity.title, activity.distance_km, activity.duration)
         if activity.activity_file_id is not None:
             payload = client.download_fit(activity)
@@ -95,10 +96,16 @@ with Client(session_store=store, device_name="my-app") as client:
 ```
 
 `has_access_token` reports whether a token is stored. It does not check expiry
-or revocation. `list_activities` returns one page, newest first. The server may
-return fewer records than `limit`. To read further pages, keep requesting while
-`current_page < total_pages`. If those counters are absent, stop on an empty
-page. Do not compare the number of records with `limit`.
+or revocation. `list_activities` returns one page, newest first. On 2026-12-22
+the server returned the same records for `limit` 3, 10, 20 and 100, so the
+server chooses the page size. A page after the last page raises
+`ResponseError`, not an empty list. `iter_activities` yields every activity
+and requests the next page only when the caller reads further. The whole list
+is `list(client.iter_activities())`. Reading stops when the requested page is
+greater than or equal to `total_pages`, or when a page is empty. A repeated
+`id` is skipped. If an activity is deleted while reading, a record can be
+skipped or the next request can raise `ResponseError`. Start the read again
+in that case.
 `distance_km` is kilometres. `duration` is the value reported by the server
 and may differ from the duration shown in the official app.
 

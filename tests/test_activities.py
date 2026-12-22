@@ -428,7 +428,12 @@ def test_invalid_duration_raises_response_error_without_values(duration: object)
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError, match="incomplete") as caught:
         client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    parts = [str(caught.value)]
+    cause: BaseException | None = caught.value.__cause__
+    while cause is not None:
+        parts.append(str(cause))
+        cause = cause.__cause__
+    text = "\n".join(parts)
     assert "3600" not in text
     assert "PT1H" not in text
     assert "95" not in text
