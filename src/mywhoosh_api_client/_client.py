@@ -212,24 +212,28 @@ class Client:
     def _list_activities(self, page: int, limit: int) -> ActivityPage:
         body = {"page": page, "limit": limit, "sortDate": "DESC"}
         try:
-            return self._read_activities(body, reauth=True)
-        except _UnauthorizedBodyError:
-            if self._reauth_on_401 and self._username is not None and self._password is not None:
-                self._login(self._username, self._password)
-                try:
-                    return self._read_activities(body, reauth=False)
-                except _UnauthorizedBodyError:
-                    raise AuthenticationError("token was rejected") from None
-            raise AuthenticationError("token was rejected") from None
+            return self._read_activities(body)
+        except (AuthenticationError, _UnauthorizedBodyError) as exc:
+            if not (
+                self._reauth_on_401 and self._username is not None and self._password is not None
+            ):
+                if isinstance(exc, AuthenticationError):
+                    raise
+                raise AuthenticationError("token was rejected") from None
+            self._login(self._username, self._password)
+            try:
+                return self._read_activities(body)
+            except _UnauthorizedBodyError:
+                raise AuthenticationError("token was rejected") from None
 
-    def _read_activities(self, body: dict[str, object], *, reauth: bool) -> ActivityPage:
+    def _read_activities(self, body: dict[str, object]) -> ActivityPage:
         response = self._request(
             "POST",
             ACTIVITIES_PATH,
             json=body,
             base_url=ACTIVITIES_BASE_URL,
             retry_read=True,
-            reauth=reauth,
+            reauth=False,
         )
         return _parse_activities(response.content)
 
@@ -364,10 +368,14 @@ def _has_access_token(payload: dict[str, object]) -> bool:
 
 
 def _json_object(content: bytes, kind: str) -> dict[str, object]:
+    payload: object | None = None
+    invalid = False
     try:
         payload = json.loads(content)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ResponseError(f"{kind} response is not JSON") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        invalid = True
+    if invalid:
+        raise ResponseError(f"{kind} response is not JSON") from None
     if not isinstance(payload, dict):
         raise ResponseError(f"{kind} response is not an object")
     return payload

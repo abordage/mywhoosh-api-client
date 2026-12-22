@@ -284,6 +284,8 @@ def test_non_json_activities_response_raises_response_error() -> None:
     with pytest.raises(ResponseError, match="not JSON") as caught:
         client.list_activities()
     assert "not-json-secret" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 
@@ -458,6 +460,28 @@ def test_malformed_activities_payload_raises_response_error(payload: object) -> 
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError):
         client.list_activities()
+    client.close()
+    http_client.close()
+
+
+def test_http_401_then_body_401_reauths_only_once() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["list"] += 1
+        if calls["list"] == 1:
+            return httpx.Response(401)
+        return httpx.Response(200, json=_page(code=401))
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_activities()
+    assert calls == {"login": 2, "list": 2}
     client.close()
     http_client.close()
 

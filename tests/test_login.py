@@ -276,7 +276,8 @@ def test_non_json_login_response_raises_response_error() -> None:
     with pytest.raises(ResponseError, match="not JSON") as caught:
         client.login(USERNAME, CALLER_VALUE)
     assert "not-json-secret-token" not in str(caught.value)
-    assert caught.value.__cause__ is not None
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 
@@ -381,7 +382,8 @@ def test_non_utf8_login_response_raises_response_error() -> None:
     client, http_client = _login_client(handler)
     with pytest.raises(ResponseError, match="not JSON") as caught:
         client.login(USERNAME, CALLER_VALUE)
-    assert caught.value.__cause__ is not None
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 
