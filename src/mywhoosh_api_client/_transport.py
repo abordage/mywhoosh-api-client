@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -19,6 +20,20 @@ MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT_SECONDS = 60.0
 BACKOFF_BASE_SECONDS = 0.5
 RETRY_ON_UNAVAILABLE = frozenset({"GET", "PUT", "DELETE"})
+_UA_PART = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
+_UA_COMMENT = r"[\x20-\x27\x2A-\x5B\x5D-\x7E]+"
+_PREFIX_RE = re.compile(rf"^{_UA_PART}/{_UA_PART}(?: \({_UA_COMMENT}\))?$")
+_PREFIX_ERROR = (
+    'user_agent_prefix must look like "my-app/1.0" or '
+    '"my-app/1.0 (+https://example.com/contact)"; '
+    "spaces are not allowed in the name or version"
+)
+
+
+def validate_user_agent_prefix(prefix: str) -> None:
+    """Reject a prefix that is not ``name/version`` with an optional comment."""
+    if _PREFIX_RE.fullmatch(prefix) is None:
+        raise ValueError(_PREFIX_ERROR)
 
 
 class _RetryLimitError(Exception):
@@ -35,11 +50,14 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _user_agent() -> str:
-    return (
+def _user_agent(prefix: str | None = None) -> str:
+    library = (
         f"mywhoosh-api-client/{version('mywhoosh-api-client')} "
         "(+https://github.com/abordage/mywhoosh-api-client)"
     )
+    if prefix is None:
+        return library
+    return f"{prefix} {library}"
 
 
 def _log_path(url: str) -> str:
@@ -98,12 +116,13 @@ def send(
     content: bytes | str | None,
     json: object | None,
     timeout: httpx.Timeout | float,
+    user_agent_prefix: str | None = None,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
-    request_headers["User-Agent"] = _user_agent()
+    request_headers["User-Agent"] = _user_agent(user_agent_prefix)
     path = _log_path(url)
     waited = 0.0
     for attempt in range(1, MAX_ATTEMPTS + 1):

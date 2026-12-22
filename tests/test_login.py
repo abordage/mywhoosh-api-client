@@ -33,31 +33,64 @@ def _login_client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     platform: str | None = None,
+    device_name: str | None = None,
     reauth_on_401: bool = False,
     session_store: FileSessionStore | MemorySessionStore | None = None,
 ) -> tuple[Client, httpx.Client]:
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
-    client = Client(
-        base_url=BASE_URL,
-        http_client=http_client,
-        platform=platform,
-        reauth_on_401=reauth_on_401,
-        session_store=session_store,
-    )
+    if platform is None and device_name is None:
+        client = Client(
+            base_url=BASE_URL,
+            http_client=http_client,
+            reauth_on_401=reauth_on_401,
+            session_store=session_store,
+        )
+    elif platform is None:
+        assert device_name is not None
+        client = Client(
+            base_url=BASE_URL,
+            http_client=http_client,
+            device_name=device_name,
+            reauth_on_401=reauth_on_401,
+            session_store=session_store,
+        )
+    elif device_name is None:
+        client = Client(
+            base_url=BASE_URL,
+            http_client=http_client,
+            platform=platform,
+            reauth_on_401=reauth_on_401,
+            session_store=session_store,
+        )
+    else:
+        client = Client(
+            base_url=BASE_URL,
+            http_client=http_client,
+            platform=platform,
+            device_name=device_name,
+            reauth_on_401=reauth_on_401,
+            session_store=session_store,
+        )
     return client, http_client
 
 
 def _success_body() -> dict[str, object]:
     return {
+        "Username": USERNAME,
+        "WhooshId": "00000000-0000-0000-0000-000000000001",
+        "Verified": True,
+        "Action": "1001",
         "Success": True,
+        "LoginType": 1,
+        "Message": "ok",
+        "CorrelationId": "00000000-0000-0000-0000-0000000000bb",
+        "UserStatus": 1,
         "AccessToken": ACCESS,
         "RefreshToken": "secret-refresh",
-        "WhooshId": "00000000-0000-0000-0000-000000000001",
-        "Username": USERNAME,
     }
 
 
-def test_login_stores_token_and_omits_platform_by_default() -> None:
+def test_login_stores_token_and_sends_default_platform_and_device_name() -> None:
     seen: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -82,7 +115,8 @@ def test_login_stores_token_and_omits_platform_by_default() -> None:
     assert body["Username"] == USERNAME
     assert body["Password"] == CALLER_VALUE
     assert body["Action"] == 1001
-    assert "Platform" not in body
+    assert body["Platform"] == "Android"
+    assert body["DeviceName"] == "mywhoosh-api-client"
     assert ACCESS not in repr(result)
     assert "secret-refresh" not in repr(result)
     assert CALLER_VALUE not in repr(client)
@@ -94,25 +128,33 @@ def test_login_stores_token_and_omits_platform_by_default() -> None:
     http_client.close()
 
 
-def test_login_sends_platform_when_set() -> None:
+def test_login_sends_custom_platform_and_device_name() -> None:
     seen: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["body"] = json.loads(request.content)
         return httpx.Response(200, json=_success_body())
 
-    client, http_client = _login_client(handler, platform="Desktop")
+    client, http_client = _login_client(handler, platform="Desktop", device_name="lab-client")
     client.login(USERNAME, CALLER_VALUE)
     body = seen["body"]
     assert isinstance(body, dict)
     assert body["Platform"] == "Desktop"
+    assert body["DeviceName"] == "lab-client"
     client.close()
     http_client.close()
 
 
-def test_login_rejects_blank_platform() -> None:
+@pytest.mark.parametrize("value", ["", " Android", "Android "])
+def test_login_rejects_invalid_platform(value: str) -> None:
     with pytest.raises(ValueError, match="platform"):
-        Client(base_url=BASE_URL, platform="")
+        Client(base_url=BASE_URL, platform=value)
+
+
+@pytest.mark.parametrize("value", ["", " lab-client", "lab-client "])
+def test_login_rejects_invalid_device_name(value: str) -> None:
+    with pytest.raises(ValueError, match="device_name"):
+        Client(base_url=BASE_URL, device_name=value)
 
 
 def test_logout_clears_the_token() -> None:

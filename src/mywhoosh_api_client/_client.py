@@ -21,7 +21,11 @@ from mywhoosh_api_client._errors import (
 )
 from mywhoosh_api_client._models import LoginResult, _LoginResponse
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
-from mywhoosh_api_client._transport import DEFAULT_TIMEOUT, send
+from mywhoosh_api_client._transport import (
+    DEFAULT_TIMEOUT,
+    send,
+    validate_user_agent_prefix,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -30,6 +34,8 @@ if TYPE_CHECKING:
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 LOGIN_PATH = "/http-service/api/login"
 LOGIN_ACTION = 1001
+DEFAULT_PLATFORM = "Android"
+DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _SESSION_BUSY = "already logged in"
 _DEVICE_TRUST = "device trust"
 _DEVICE_TRUST_LOGIN_TYPE = 6
@@ -51,8 +57,11 @@ class Client:
     """Log in to one MyWhoosh account and send requests for that session.
 
     Paths must be relative. An absolute URL is rejected so the token cannot be
-    sent to another host. ``platform`` is omitted unless the caller sets it.
-    The default is not ``Android``. ``base_url`` defaults to the public API.
+    sent to another host. ``platform`` defaults to ``Android``. ``device_name``
+    defaults to ``mywhoosh-api-client``. ``user_agent_prefix`` is an optional
+    ``name/version`` prefix, with an optional contact comment, prepended to the
+    library User-Agent. A User-Agent on an injected ``http_client`` is replaced.
+    ``base_url`` defaults to the public API.
     """
 
     def __init__(
@@ -62,11 +71,15 @@ class Client:
         http_client: httpx.Client | None = None,
         timeout: httpx.Timeout | float | None = None,
         session_store: SessionStore | None = None,
-        platform: str | None = None,
+        platform: str = DEFAULT_PLATFORM,
+        device_name: str = DEFAULT_DEVICE_NAME,
+        user_agent_prefix: str | None = None,
         reauth_on_401: bool = False,
     ) -> None:
-        if platform is not None and (platform == "" or platform.strip() != platform):
-            raise ValueError("platform must be a non-empty string without surrounding spaces")
+        _require_label("platform", platform)
+        _require_label("device_name", device_name)
+        if user_agent_prefix is not None:
+            validate_user_agent_prefix(user_agent_prefix)
         self._base_url = base_url
         self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         self._lock = threading.RLock()
@@ -75,6 +88,8 @@ class Client:
         self._http = http_client if http_client is not None else httpx.Client(base_url=base_url)
         self._session_store = session_store if session_store is not None else MemorySessionStore()
         self._platform = platform
+        self._device_name = device_name
+        self._user_agent_prefix = user_agent_prefix
         self._reauth_on_401 = reauth_on_401
         self._username: str | None = None
         self._password: str | None = None
@@ -138,9 +153,9 @@ class Client:
             "CorrelationId": str(uuid.uuid4()),
             "DeviceId": device_id,
             "Authorization": "",
+            "Platform": self._platform,
+            "DeviceName": self._device_name,
         }
-        if self._platform is not None:
-            body["Platform"] = self._platform
         try:
             response = self._request("POST", LOGIN_PATH, json=body, authorize=False)
         except APIError as exc:
@@ -238,8 +253,14 @@ class Client:
                 content=content,
                 json=json_body,
                 timeout=self._timeout,
+                user_agent_prefix=self._user_agent_prefix,
             )
         return Response(status_code=response.status_code, content=response.content)
+
+
+def _require_label(name: str, value: str) -> None:
+    if value == "" or value.strip() != value:
+        raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
 
 
 def _device_trust_required(payload: dict[str, object]) -> bool:

@@ -16,8 +16,7 @@ you choose to run a command.
 ## Status
 
 This revision can log in and log out. Account methods are not implemented yet.
-A live login was refused until the device is approved by email. A successful
-login is not verified yet.
+A live login succeeded after the device was approved by email.
 
 ## Requirements
 
@@ -35,9 +34,17 @@ uv sync --locked
 ## Usage
 
 The caller passes the password. The library does not search the environment or
-the keychain for it. `platform` is omitted unless the caller sets it. The
-default is not `Android`. Passing `platform="Android"` makes the client present
-itself as the official Android app.
+the keychain for it. `platform` defaults to `Android`. `device_name` defaults
+to `mywhoosh-api-client`. The login is visible in the confirmation email and
+the device list as `mywhoosh-api-client` with Platform Android. This client is
+not the Android app; MyWhoosh sees the login as Platform Android.
+
+An application that is published should set `user_agent_prefix` to its name,
+version and contact address. Without that prefix the service owner sees only
+the library link. The prefix looks like `my-app/1.0` or
+`my-app/1.0 (+https://example.com/contact)`. Do not put user personal data in
+this header. A `User-Agent` set on an injected `http_client` is replaced by
+the library header.
 
 ```python
 from pathlib import Path
@@ -56,15 +63,16 @@ with Client(session_store=store) as client:
     client.logout()
 ```
 
-A new device id is saved before the login request. MyWhoosh then sends an
-email to approve that device. After approval, log in again with the same
-session store. Later runs need a persistent `SessionStore`; the default store
-keeps the device id only in memory.
+A new device id is saved before the login request. The first login requires
+email confirmation of that device. After approval, log in again with the same
+session store. An account allows at most 5 devices. Without a persistent
+`SessionStore` each run is a new device and a new confirmation email. The
+default store keeps the device id only in memory.
 
 The session file holds a format version, the device id and the access token.
 Keep it as carefully as a password: after the device is approved, the password
-and this device id can log in without another email. To forget the device,
-delete the file.
+and this device id can log in without another email. To remove the device,
+unlink it in the MyWhoosh app under Logged-in devices, then delete the file.
 
 The application may read the email and password from the environment and pass
 them to `login`. Environment variables are visible to other processes of the
