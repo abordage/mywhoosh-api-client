@@ -132,6 +132,10 @@ def test_load_rejects_non_utf8(tmp_path: Path) -> None:
         Session(device_id=DEVICE_ID, access_token=LEADING),
         Session(device_id=DEVICE_ID, access_token=TRAILING),
         Session(device_id=DEVICE_ID, access_token=TWO_LINES),
+        Session(device_id=DEVICE_ID, whoosh_id=""),
+        Session(device_id=DEVICE_ID, whoosh_id=LEADING),
+        Session(device_id=DEVICE_ID, whoosh_id=TRAILING),
+        Session(device_id=DEVICE_ID, whoosh_id=TWO_LINES),
     ],
 )
 def test_save_rejects_a_session_that_is_not_one_line(tmp_path: Path, session: Session) -> None:
@@ -185,3 +189,48 @@ def test_repr_does_not_include_session_values(tmp_path: Path) -> None:
     payload = json.loads((tmp_path / "session").read_text(encoding="utf-8"))
     assert payload["version"] == 1
     assert payload["device_id"] == DEVICE_ID
+
+
+WHOOSH_ID = "whoosh-secret"
+
+
+def test_old_file_without_whoosh_id_loads(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    path.write_text(
+        '{"version":1,"device_id":"00000000-0000-0000-0000-0000000000aa","access_token":"stored-value"}\n',
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        path.chmod(0o600)
+    loaded = FileSessionStore(path).load()
+    assert loaded is not None
+    assert loaded.device_id == DEVICE_ID
+    assert loaded.access_token == ACCESS
+    assert loaded.whoosh_id is None
+
+
+def test_whoosh_id_round_trip_stays_out_of_repr(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    session = Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID)
+    store.save(session)
+    loaded = store.load()
+    assert loaded == session
+    rendered = repr(store) + repr(session)
+    assert WHOOSH_ID not in rendered
+    assert ACCESS not in rendered
+    assert DEVICE_ID not in rendered
+
+
+def test_load_rejects_a_non_string_whoosh_id(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    path.write_text(
+        '{"version":1,"device_id":"00000000-0000-0000-0000-0000000000aa",'
+        '"access_token":"stored-value","whoosh_id":1}\n',
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        path.chmod(0o600)
+    with pytest.raises(SessionStoreError, match="whoosh id is not a string") as caught:
+        FileSessionStore(path).load()
+    assert WHOOSH_ID not in str(caught.value)
+    assert ACCESS not in str(caught.value)

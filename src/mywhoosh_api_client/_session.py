@@ -21,17 +21,26 @@ _FORMAT_VERSION = 1
 
 @dataclass(frozen=True, slots=True)
 class Session:
-    """Device id and optional access token. Both fields are omitted from ``repr``."""
+    """Device id and optional access token and Whoosh id.
+
+    All fields are omitted from ``repr``. ``download_fit`` needs ``whoosh_id``.
+    A custom store must save that field, or a later download cannot start.
+    """
 
     device_id: str
     access_token: str | None = None
+    whoosh_id: str | None = None
 
     def __repr__(self) -> str:
         return "Session()"
 
 
 class SessionStore(Protocol):
-    """Load and save the device id and access token for one account."""
+    """Load and save the device id, access token and Whoosh id for one account.
+
+    ``download_fit`` needs ``whoosh_id``. A store that drops that field forces
+    a new login and still cannot download until the store keeps ``whoosh_id``.
+    """
 
     def load(self) -> Session | None:
         """Return the stored session, or None if none is stored."""
@@ -102,6 +111,7 @@ class FileSessionStore:
             "version": _FORMAT_VERSION,
             "device_id": session.device_id,
             "access_token": session.access_token,
+            "whoosh_id": session.whoosh_id,
         }
         encoded = json.dumps(payload, separators=(",", ":")) + "\n"
         parent = self._path.parent
@@ -143,6 +153,9 @@ def _validate_session(session: Session) -> None:
     token = session.access_token
     if token is not None and not _single_line(token):
         raise SessionStoreError("token must be a single non-empty line")
+    whoosh_id = session.whoosh_id
+    if whoosh_id is not None and not _single_line(whoosh_id):
+        raise SessionStoreError("whoosh id must be a single non-empty line")
 
 
 def _single_line(value: str) -> bool:
@@ -164,10 +177,13 @@ def _session_from_json(raw: str) -> Session:
         raise SessionStoreError("session file version is not supported")
     device_id = payload.get("device_id")
     access_token = payload.get("access_token")
+    whoosh_id = payload.get("whoosh_id")
     if not isinstance(device_id, str):
         raise SessionStoreError("session file is missing a device id")
     if access_token is not None and not isinstance(access_token, str):
         raise SessionStoreError("session file token is not a string")
-    session = Session(device_id=device_id, access_token=access_token)
+    if whoosh_id is not None and not isinstance(whoosh_id, str):
+        raise SessionStoreError("session file whoosh id is not a string")
+    session = Session(device_id=device_id, access_token=access_token, whoosh_id=whoosh_id)
     _validate_session(session)
     return session

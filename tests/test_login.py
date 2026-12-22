@@ -507,6 +507,7 @@ def test_login_saves_device_id_before_the_request() -> None:
     loaded = store.load()
     assert loaded is not None
     assert loaded.access_token == ACCESS
+    assert loaded.whoosh_id == "00000000-0000-0000-0000-000000000001"
     client.close()
     http_client.close()
 
@@ -549,6 +550,8 @@ def test_logout_keeps_the_device_id() -> None:
     assert after is not None
     assert after.device_id == before.device_id
     assert after.access_token is None
+    assert after.whoosh_id is None
+    assert before.whoosh_id == "00000000-0000-0000-0000-000000000001"
     client.close()
     http_client.close()
 
