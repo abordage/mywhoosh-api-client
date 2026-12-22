@@ -20,7 +20,8 @@ from mywhoosh_api_client._errors import (
     TransportError,
 )
 from mywhoosh_api_client._file import download_fit_file
-from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, _LoginResponse
+from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, Profile, _LoginResponse
+from mywhoosh_api_client._profile import parse_profile
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
@@ -35,9 +36,11 @@ if TYPE_CHECKING:
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 ACTIVITIES_BASE_URL = "https://service14.mywhoosh.com"
 LOGIN_PATH = "/http-service/api/login"
+PROFILE_PATH = "/http-service/v1/player/player-data"
 ACTIVITIES_PATH = "/v2/rider/profile/activities"
 DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 LOGIN_ACTION = 1001
+PROFILE_ACTION = 1052
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _SESSION_BUSY = "already logged in"
@@ -207,6 +210,29 @@ class Client:
             self._whoosh_id()
             return self._download_fit(activity)
 
+    def get_profile(self) -> Profile:
+        """Return the account profile.
+
+        The session must contain ``whoosh_id``. A custom ``SessionStore`` must
+        save that field. If it is missing, log in again with a store that keeps
+        ``whoosh_id``. The request is ``POST`` with read action 1052. Weight is
+        kilograms, height is centimetres, FTP and power are watts, heart rate
+        is beats per minute. For those measures zero is ``None``. Totals and
+        progress keep zero. ``gender`` uses codes confirmed as male on one live
+        account on 2026-12-22; female comes from published registration notes.
+        On 2026-12-22 an invalid token returned HTTP 426 for this read.
+        """
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            if not self._token_present():
+                raise AuthenticationError("token is missing")
+            whoosh_id = self._whoosh_id()
+            session = self._session_store.load()
+            if session is None:
+                raise AuthenticationError(_MISSING_WHOOSH_ID)
+            return self._get_profile(whoosh_id, session.device_id)
+
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
 
@@ -316,6 +342,55 @@ class Client:
             reauth=False,
         )
         return _parse_activities(response.content)
+
+    def _get_profile(self, whoosh_id: str, device_id: str) -> Profile:
+        body = {
+            "WhooshId": whoosh_id,
+            "Action": PROFILE_ACTION,
+            "CorrelationId": str(uuid.uuid4()),
+            "DeviceId": device_id,
+            "Authorization": "",
+        }
+        try:
+            return self._read_profile(body)
+        except AuthenticationError:
+            if not self._can_reauth():
+                raise
+            return self._retry_profile(body)
+        except APIError as exc:
+            if exc.status_code != 426 or not self._can_reauth():
+                raise
+            return self._retry_profile(body)
+
+    def _can_reauth(self) -> bool:
+        return self._reauth_on_401 and self._username is not None and self._password is not None
+
+    def _retry_profile(self, body: dict[str, object]) -> Profile:
+        username = self._username
+        password = self._password
+        if username is None or password is None:
+            raise AuthenticationError("token was rejected")
+        self._login(username, password)
+        session = self._session_store.load()
+        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+            raise AuthenticationError(_MISSING_WHOOSH_ID) from None
+        body["WhooshId"] = session.whoosh_id
+        body["DeviceId"] = session.device_id
+        body["CorrelationId"] = str(uuid.uuid4())
+        try:
+            return self._read_profile(body)
+        except AuthenticationError:
+            raise AuthenticationError("token was rejected") from None
+
+    def _read_profile(self, body: dict[str, object]) -> Profile:
+        response = self._request(
+            "POST",
+            PROFILE_PATH,
+            json=body,
+            retry_read=True,
+            reauth=False,
+        )
+        return parse_profile(_json_object(response.content, "profile"))
 
     def _download_fit(self, activity: Activity) -> bytes:
         try:
