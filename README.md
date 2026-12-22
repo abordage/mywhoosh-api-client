@@ -67,8 +67,9 @@ with Client(session_store=store, device_name="my-app") as client:
             "Approve the device from the MyWhoosh email, then run this example again."
         ) from None
     print(result.whoosh_id)
-    client.logout()
 ```
+
+Call `client.logout()` only to remove the saved token.
 
 A new device id is saved before the login request. The first login requires
 email confirmation of that device. After approval, log in again with the same
@@ -116,12 +117,14 @@ to logs or to `repr`. On HTTP 401 the client does not log in again unless
 `reauth_on_401=True`. The default is off: an automatic login may sign the
 official app out, and that behaviour is not verified.
 
-## One session
+## Sessions and the official app
 
-A MyWhoosh account allows one session. Opening the official app to the main
-menu did not revoke a stored token. A login while the official app is open may
-be refused, or it may sign the app out. That behaviour is not verified yet.
-Close the app before logging in with this client.
+MyWhoosh may refuse a login while another session is open; the client then
+raises `SessionBusyError`. How many sessions an account allows is not verified.
+Opening the official app to the main menu did not revoke a stored token.
+A login while the official app is open may be refused, or it may sign the app
+out. That behaviour is not verified yet. Close the app before logging in with
+this client.
 
 ## Development
 
