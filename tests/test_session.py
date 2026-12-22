@@ -88,6 +88,9 @@ def test_load_rejects_a_damaged_or_old_file(tmp_path: Path, contents: str) -> No
     assert DEVICE_ID not in str(caught.value)
     assert ACCESS not in str(caught.value)
     assert "stored-value" not in str(caught.value)
+    if contents in {"stored-value\n", "{"}:
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
 
 
 def test_load_wraps_an_os_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,8 +115,10 @@ def test_load_rejects_non_utf8(tmp_path: Path) -> None:
     if os.name != "nt":
         path.chmod(0o600)
     store = FileSessionStore(path)
-    with pytest.raises(SessionStoreError, match="not valid JSON"):
+    with pytest.raises(SessionStoreError, match="not valid JSON") as caught:
         store.load()
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
 
 
 @pytest.mark.parametrize(

@@ -77,6 +77,8 @@ class FileSessionStore:
 
     def load(self) -> Session | None:
         """Return the stored session, or None if none is stored."""
+        invalid_encoding = False
+        raw = ""
         try:
             if not self._path.exists():
                 return None
@@ -85,10 +87,12 @@ class FileSessionStore:
                 if mode & _GROUP_OR_OTHER:
                     raise SessionStoreError("session file permissions are wider than 0600")
             raw = self._path.read_text(encoding="utf-8")
-        except UnicodeDecodeError as exc:
-            raise SessionStoreError("session file is not valid JSON") from exc
+        except UnicodeDecodeError:
+            invalid_encoding = True
         except OSError as exc:
             raise SessionStoreError("session file could not be read") from exc
+        if invalid_encoding:
+            raise SessionStoreError("session file is not valid JSON")
         return _session_from_json(raw)
 
     def save(self, session: Session) -> None:
@@ -146,10 +150,14 @@ def _single_line(value: str) -> bool:
 
 
 def _session_from_json(raw: str) -> Session:
+    payload: object | None = None
+    invalid = False
     try:
         payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise SessionStoreError("session file is not valid JSON") from exc
+    except json.JSONDecodeError:
+        invalid = True
+    if invalid:
+        raise SessionStoreError("session file is not valid JSON")
     if not isinstance(payload, dict):
         raise SessionStoreError("session file is not a session object")
     if payload.get("version") != _FORMAT_VERSION:
