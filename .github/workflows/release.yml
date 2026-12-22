@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Require main
         run: |
@@ -51,6 +52,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.stamp.outputs.version }}
         run: |
+          gh auth setup-git
           branch="chore/release-${VERSION}"
           if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
             echo "branch ${branch} already exists"
@@ -98,11 +100,13 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
       - name: Tag and publish the GitHub release
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh auth setup-git
           version="$(python3 - <<'PY'
           import tomllib
           from pathlib import Path
@@ -132,9 +136,11 @@ jobs:
             gh release upload "${tag}" uv.lock
             gh release edit "${tag}" --draft=false
           fi
-          echo "released=true" >> "${GITHUB_OUTPUT}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "released=true"
+            echo "version=${version}"
+            echo "tag=${tag}"
+          } >> "${GITHUB_OUTPUT}"
 
   build:
     needs: tag

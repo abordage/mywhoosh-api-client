@@ -42,6 +42,7 @@ source-include = ["tests/**", "CHANGELOG.md"]
 [dependency-groups]
 dev = [
     "mypy>=1.20",
+    "pyright==1.1.414",
     "pytest>=8",
     "pytest-cov>=7.1.0",
     "ruff>=0.16",
