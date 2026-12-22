@@ -135,6 +135,7 @@ def send(
                 content=content,
                 json=json,
                 timeout=timeout,
+                follow_redirects=False,
             )
         except httpx.TimeoutException as exc:
             if method not in RETRY_ON_UNAVAILABLE or attempt == MAX_ATTEMPTS:
@@ -187,7 +188,7 @@ def send(
                 status_code=429,
                 retry_after=retry_after,
             )
-        if response.status_code >= 400:
+        if response.status_code >= 300:
             raise APIError(
                 f"request failed with status {response.status_code}",
                 status_code=response.status_code,

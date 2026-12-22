@@ -57,7 +57,8 @@ class Client:
     """Log in to one MyWhoosh account and send requests for that session.
 
     Paths must be relative. An absolute URL is rejected so the token cannot be
-    sent to another host. ``platform`` defaults to ``Android``. ``device_name``
+    sent to another host. Redirects are not followed, even when an injected
+    ``http_client`` would follow them. ``platform`` defaults to ``Android``. ``device_name``
     defaults to ``mywhoosh-api-client``. ``user_agent_prefix`` is an optional
     ``name/version`` prefix, with an optional contact comment, prepended to the
     library User-Agent. A User-Agent on an injected ``http_client`` is replaced.
