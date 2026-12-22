@@ -29,12 +29,13 @@ jobs:
           globs: |
             *.md
             .github/**/*.md
+            docs/**/*.md
       - uses: codespell-project/actions-codespell@e3258cca84ce02b0bb36a3d41f2c18f719a0cc1a # v2.4.3
         with:
           skip: uv.lock
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --verbose --no-progress README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md
+          args: --offline --verbose --no-progress README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md docs/*.md
 
   links:
     if: github.event_name != 'pull_request'
@@ -46,6 +47,6 @@ jobs:
           persist-credentials: false
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --verbose --no-progress README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md
+          args: --verbose --no-progress README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md docs/*.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
