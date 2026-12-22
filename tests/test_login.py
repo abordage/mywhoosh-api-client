@@ -306,6 +306,42 @@ def test_non_json_login_response_raises_response_error() -> None:
     http_client.close()
 
 
+def test_huge_json_integer_login_raises_response_error_without_values() -> None:
+    digits = "8" * 5000
+    body = '{"Success":true,"n":' + digits + "}"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(ResponseError, match="not JSON") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert digits not in text
+    assert CALLER_VALUE not in text
+    assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
+def test_deeply_nested_login_json_raises_response_error_without_values() -> None:
+    marker = "nested-login-secret"
+    body = ('{"k":' * 200000) + '"' + marker + '"' + ("}" * 200000)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(ResponseError) as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert marker not in text
+    assert CALLER_VALUE not in text
+    assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
 def test_login_and_logout_fail_when_closed() -> None:
     client, http_client = _login_client(lambda _request: httpx.Response(200, json=_success_body()))
     client.close()

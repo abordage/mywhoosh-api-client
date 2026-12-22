@@ -165,6 +165,8 @@ class Client:
         """Return one page of activities, newest first.
 
         The server may return fewer records than ``limit``.
+        ``distance_km`` is kilometres. ``duration`` is the server value and
+        may differ from the duration shown in the official app.
         """
         page = _require_positive_int("page", page)
         limit = _require_positive_int("limit", limit)
@@ -384,7 +386,7 @@ def _json_object(content: bytes, kind: str) -> dict[str, object]:
     invalid = False
     try:
         payload = json.loads(content)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         invalid = True
     if invalid:
         raise ResponseError(f"{kind} response is not JSON") from None
