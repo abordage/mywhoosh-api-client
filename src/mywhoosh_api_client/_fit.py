@@ -9,8 +9,6 @@ _CRC_SIZE = 2
 
 def check_fit(payload: bytes) -> None:
     """Reject bytes that are not a FIT file with a matching declared length."""
-    if _looks_like_xml(payload):
-        raise ResponseError("file is not FIT")
     if len(payload) < 12:
         raise ResponseError("file is not FIT")
     header_size = payload[0]
@@ -21,8 +19,3 @@ def check_fit(payload: bytes) -> None:
     data_size = int.from_bytes(payload[4:8], "little")
     if len(payload) != header_size + data_size + _CRC_SIZE:
         raise ResponseError("FIT file length does not match the header")
-
-
-def _looks_like_xml(payload: bytes) -> bool:
-    stripped = payload.lstrip()
-    return stripped.startswith(b"<")

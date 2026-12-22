@@ -1,7 +1,9 @@
+import gzip
 import json
 import logging
 import traceback
 from collections.abc import Callable
+from http.cookiejar import CookieJar
 
 import httpx
 import pytest
@@ -156,6 +158,21 @@ def test_download_fit_accepts_a_twelve_byte_header() -> None:
     http_client.close()
 
 
+def test_twelve_byte_header_with_profile_xml_byte_is_accepted() -> None:
+    data = b"ride"
+    header = bytearray(12)
+    header[0] = 12
+    header[1] = 0x20
+    header[2:4] = (2108).to_bytes(2, "little")
+    header[4:8] = len(data).to_bytes(4, "little")
+    header[8:12] = b".FIT"
+    fit = bytes(header) + data + b"\x00\x00"
+    client, http_client, _store = _client(_ok_handler(fit=fit))
+    assert client.download_fit(_activity()) == fit
+    client.close()
+    http_client.close()
+
+
 def test_each_download_asks_for_a_new_address() -> None:
     calls = {"download": 0}
 
@@ -268,9 +285,15 @@ def test_login_without_whoosh_id_clears_the_previous_value() -> None:
         "https://files.example.com:444/activity.fit",
         "https://user:pass@files.example.com/activity.fit",
         "https://127.0.0.1/activity.fit",
+        "https://127.0.0.1./activity.fit",
+        "https://127.1/activity.fit",
+        "https://2130706433/activity.fit",
+        "https://0x7f.0.0.1/activity.fit",
         "https://[::1]/activity.fit",
         "https://localhost/activity.fit",
         "https://cdn.localhost/activity.fit",
+        "https://files.example.com/activity.fit\x00",
+        "https://xn--/",
     ],
 )
 def test_rejected_file_url_does_not_get_the_file(url: str) -> None:
@@ -286,8 +309,12 @@ def test_rejected_file_url_does_not_get_the_file(url: str) -> None:
     with pytest.raises(ResponseError, match="file URL is not allowed") as caught:
         client.download_fit(_activity())
     text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     assert url not in text
     assert "files.example.com" not in str(caught.value)
+    assert "InvalidURL" not in text
+    assert "IDNAError" not in text
     assert calls["file"] == 0
     client.close()
     http_client.close()
@@ -328,6 +355,86 @@ def test_injected_client_settings_do_not_reach_the_file_host() -> None:
     assert isinstance(timeout, dict)
     assert timeout["read"] == 30.0
     assert dict(http_client.cookies) == {"sid": "abc"}
+    client.close()
+    http_client.close()
+
+
+def test_custom_cookie_jar_stays_the_same_object() -> None:
+    jar = CookieJar()
+    http_client = httpx.Client(transport=httpx.MockTransport(_ok_handler()), cookies=jar)
+    client, _owned, _store = _client(_ok_handler(), http_client=http_client)
+    assert client.download_fit(_activity()) == FIT
+    assert http_client.cookies.jar is jar
+    client.close()
+    http_client.close()
+
+
+def test_cookie_added_for_another_host_during_download_is_kept() -> None:
+    http_client: httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == DOWNLOAD_PATH:
+            return httpx.Response(200, json=_download_body())
+        http_client.cookies.set("other", "kept", domain="other.example.com", path="/")
+        return httpx.Response(
+            200,
+            headers={"Set-Cookie": "file=1", "Content-Length": str(len(FIT))},
+            content=FIT,
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client, _owned, _store = _client(handler, http_client=http_client)
+    assert client.download_fit(_activity()) == FIT
+    names = {(cookie.domain, cookie.name, cookie.value) for cookie in http_client.cookies.jar}
+    assert ("other.example.com", "other", "kept") in names
+    assert all(cookie.name != "file" for cookie in http_client.cookies.jar)
+    client.close()
+    http_client.close()
+
+
+def test_file_response_does_not_delete_a_user_cookie() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == DOWNLOAD_PATH:
+            return httpx.Response(200, json=_download_body())
+        return httpx.Response(
+            200,
+            headers={
+                "Set-Cookie": "sid=; Max-Age=0; Path=/",
+                "Content-Length": str(len(FIT)),
+            },
+            content=FIT,
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    http_client.cookies.set("sid", "abc", domain="files.example.com", path="/")
+    client, _owned, _store = _client(handler, http_client=http_client)
+    assert client.download_fit(_activity()) == FIT
+    values = {(cookie.domain, cookie.name, cookie.value) for cookie in http_client.cookies.jar}
+    assert ("files.example.com", "sid", "abc") in values
+    client.close()
+    http_client.close()
+
+
+def test_gzip_file_with_compressed_content_length_is_accepted() -> None:
+    compressed = gzip.compress(FIT)
+    calls = {"file": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == DOWNLOAD_PATH:
+            return httpx.Response(200, json=_download_body())
+        calls["file"] += 1
+        return httpx.Response(
+            200,
+            headers={
+                "Content-Encoding": "gzip",
+                "Content-Length": str(len(compressed)),
+            },
+            content=compressed,
+        )
+
+    client, http_client, _store = _client(handler)
+    assert client.download_fit(_activity()) == FIT
+    assert calls["file"] == 1
     client.close()
     http_client.close()
 
@@ -584,6 +691,31 @@ def test_download_401_logs_in_again_when_reauth_is_on() -> None:
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     assert client.download_fit(_activity()) == FIT
+    assert calls == {"login": 2, "download": 2}
+    client.close()
+    http_client.close()
+
+
+def test_download_body_401_after_reauth_still_rejects_the_token() -> None:
+    calls = {"login": 0, "download": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={"Success": True, "AccessToken": ACCESS, "WhooshId": WHOOSH_ID},
+            )
+        if request.url.path == DOWNLOAD_PATH:
+            calls["download"] += 1
+            return httpx.Response(200, json=_download_body(code=401))
+        return httpx.Response(200, content=FIT)
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.download_fit(_activity())
     assert calls == {"login": 2, "download": 2}
     client.close()
     http_client.close()
