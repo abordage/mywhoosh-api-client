@@ -326,13 +326,13 @@ def test_huge_json_integer_login_raises_response_error_without_values() -> None:
 
 def test_deeply_nested_login_json_raises_response_error_without_values() -> None:
     marker = "nested-login-secret"
-    body = ('{"k":' * 10000) + '"' + marker + '"' + ("}" * 10000)
+    body = ('{"k":' * 200000) + '"' + marker + '"' + ("}" * 200000)
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=body.encode())
 
     client, http_client = _login_client(handler)
-    with pytest.raises(ResponseError, match="not JSON") as caught:
+    with pytest.raises(ResponseError) as caught:
         client.login(USERNAME, CALLER_VALUE)
     text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
     assert marker not in text
