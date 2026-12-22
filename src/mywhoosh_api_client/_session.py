@@ -23,8 +23,9 @@ _FORMAT_VERSION = 1
 class Session:
     """Device id and optional access token and Whoosh id.
 
-    All fields are omitted from ``repr``. ``download_fit`` needs ``whoosh_id``.
-    A custom store must save that field, or a later download cannot start.
+    All fields are omitted from ``repr``. ``download_fit`` and ``get_profile``
+    need ``whoosh_id``. A custom store must save that field, or a later read
+    cannot start.
     """
 
     device_id: str

@@ -441,6 +441,8 @@ def test_invalid_duration_raises_response_error_without_values(duration: object)
     assert "01:75:00" not in text
     assert "not-a-duration" not in text
     assert TITLE not in text
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 

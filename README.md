@@ -16,15 +16,17 @@ you choose to run a command.
 
 ## Status
 
-This package can log in, log out, list activities and download the original
-FIT file of an activity. Other account methods are not implemented yet. A
-live login succeeded after the device was approved by email. A live list
-read returned activity identifiers, titles, types, start times, distance
-and duration. Distance is kilometres, checked against the official app on
-one activity on 2026-12-22. Duration is the value reported by the server
-and may differ from the duration shown in the app. A live download of one
-activity returned a FIT file. A live read of every page used the server
-page counters; the server chose the page size and ignored `limit`.
+This package can log in, log out, list activities, download the original
+FIT file of an activity and read the account profile. Other account methods
+are not implemented yet. A live login succeeded after the device was
+approved by email. A live list read returned activity identifiers, titles,
+types, start times, distance and duration. Distance is kilometres, checked
+against the official app on one activity on 2026-12-22. Duration is the
+value reported by the server and may differ from the duration shown in the
+app. A live download of one activity returned a FIT file. A live read of
+every page used the server page counters; the server chose the page size
+and ignored `limit`. A live profile read on 2026-12-22 confirmed the path,
+the read action and the field units that `get_profile` returns.
 
 ## Requirements
 
@@ -117,6 +119,19 @@ on every call and does not keep that address. The file host does not receive
 the access token. Only `https` on port 443 is accepted. The method checks
 the FIT header size and the declared length. It does not verify the CRC.
 A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
+
+`get_profile` returns `Profile`. The session must contain `whoosh_id`. The
+request is `POST` with read action 1052. Weight is kilograms, height is
+centimetres, FTP and power are watts, heart rate is beats per minute. For
+those measures zero is `None`. Totals and progress keep zero. `ride_time`
+is seconds. `elevation_m` is metres. `calories_kcal` is kilocalories.
+Lifetime distance is not returned: a live comparison with the activity list
+did not confirm the unit. `gender` maps code 0 to male and code 1 to female.
+Code 0 was confirmed on one live account on 2026-12-22. Code 1 comes from
+published registration notes. Any other integer is `unknown`. An empty name
+or category is `None`. Birth date comes from the personal structure. Missing
+parts or zeros become `None`. An impossible date raises `ResponseError`.
+Personal fields are omitted from `repr`.
 
 `httpx` writes the request address at INFO. A signed file address can then
 appear in the application log. The library does not change that logger.

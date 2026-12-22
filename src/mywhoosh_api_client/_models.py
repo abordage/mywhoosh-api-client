@@ -2,7 +2,8 @@
 
 import math
 import re
-from datetime import timedelta
+from datetime import date, timedelta
+from enum import StrEnum
 from typing import ClassVar
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
@@ -106,3 +107,115 @@ class ActivityPage(BaseModel):
     current_page: int | None = None
     total_pages: int | None = None
     total_count: int | None = None
+
+
+class Gender(StrEnum):
+    """Account gender code.
+
+    On 2026-12-22 code 0 was confirmed on one live account as male. Code 1 as
+    female comes from the registration description in
+    ``mywhoosh-community/mywhoosh-api`` and ``registerUser.ts`` in
+    ``mywhoosh-mcp-server``. Any other integer is ``UNKNOWN``.
+    """
+
+    MALE = "male"
+    FEMALE = "female"
+    UNKNOWN = "unknown"
+
+
+class BestPower(BaseModel):
+    """Best recorded power for fixed durations. Values are watts.
+
+    A missing value or zero is ``None``. Zero means the server has no record
+    for that duration. The server does not describe the period of these
+    records. All fields are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    seconds_5: float | None = Field(default=None, repr=False)
+    seconds_30: float | None = Field(default=None, repr=False)
+    minutes_1: float | None = Field(default=None, repr=False)
+    minutes_3: float | None = Field(default=None, repr=False)
+    minutes_5: float | None = Field(default=None, repr=False)
+    minutes_12: float | None = Field(default=None, repr=False)
+    minutes_20: float | None = Field(default=None, repr=False)
+    minutes_30: float | None = Field(default=None, repr=False)
+    minutes_60: float | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "BestPower()"
+
+
+class PowerPassport(BaseModel):
+    """All-time power passport. Values are watts.
+
+    A missing value or zero is ``None``. The durations differ from
+    ``BestPower``: this group has 6 seconds and does not have 5 seconds,
+    1, 5, 20, 30 or 60 minutes. All fields are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    seconds_6: float | None = Field(default=None, repr=False)
+    seconds_30: float | None = Field(default=None, repr=False)
+    minutes_3: float | None = Field(default=None, repr=False)
+    minutes_12: float | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "PowerPassport()"
+
+
+class ProfileTotals(BaseModel):
+    """Lifetime totals from the profile.
+
+    Zero stays zero. ``ride_time`` is the server value in seconds.
+    ``elevation_m`` is metres. ``calories_kcal`` is kilocalories. Distance is
+    not included: a live comparison with the activity list did not confirm
+    the unit. All fields are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    ride_time: timedelta | None = Field(default=None, repr=False)
+    elevation_m: float | None = Field(default=None, repr=False)
+    calories_kcal: float | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "ProfileTotals()"
+
+
+class Profile(BaseModel):
+    """Account profile read from the server.
+
+    Weight is kilograms, height is centimetres, FTP and power are watts, and
+    heart rate is beats per minute. For weight, height, FTP, power and heart
+    rate, zero is ``None``. Totals and progress keep zero. A missing key or
+    ``null`` is ``None``. An empty name or category is ``None``. A category
+    that contains only digits is ``None``. Birth date comes from the personal
+    structure. Missing parts or zeros become ``None``. An impossible date
+    raises ``ResponseError``. All personal fields are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    weight_kg: float | None = Field(default=None, repr=False)
+    height_cm: float | None = Field(default=None, repr=False)
+    ftp_watts: float | None = Field(default=None, repr=False)
+    max_power_watts: float | None = Field(default=None, repr=False)
+    max_heart_rate_bpm: float | None = Field(default=None, repr=False)
+    first_name: str | None = Field(default=None, repr=False)
+    last_name: str | None = Field(default=None, repr=False)
+    category_name: str | None = Field(default=None, repr=False)
+    birth_date: date | None = Field(default=None, repr=False)
+    gender: Gender | None = Field(default=None, repr=False)
+    level: int | None = Field(default=None, repr=False)
+    xp: int | None = Field(default=None, repr=False)
+    coins: int | None = Field(default=None, repr=False)
+    gems: int | None = Field(default=None, repr=False)
+    best_power: BestPower = Field(repr=False)
+    power_passport: PowerPassport = Field(repr=False)
+    totals: ProfileTotals = Field(repr=False)
+
+    def __repr__(self) -> str:
+        return "Profile()"
