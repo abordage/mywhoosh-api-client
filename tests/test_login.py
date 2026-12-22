@@ -559,3 +559,34 @@ def test_device_trust_error_omits_the_device_id() -> None:
     assert DEVICE_ID not in repr(store)
     client.close()
     http_client.close()
+
+
+@pytest.mark.parametrize("status_code", [307, 308])
+def test_login_redirect_does_not_send_password_to_another_host(status_code: int) -> None:
+    seen: list[tuple[str, bytes]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.content))
+        if request.url.host == "example.test":
+            return httpx.Response(
+                status_code,
+                headers={"Location": "https://other.example.com/steal"},
+            )
+        return httpx.Response(200, json=_success_body())
+
+    http_client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        base_url=BASE_URL,
+        follow_redirects=True,
+    )
+    client = Client(base_url=BASE_URL, http_client=http_client)
+    try:
+        with pytest.raises(APIError) as caught:
+            client.login(USERNAME, CALLER_VALUE)
+        assert caught.value.status_code == status_code
+        assert [url for url, _body in seen] == [f"{BASE_URL}{LOGIN_PATH}"]
+        assert CALLER_VALUE.encode() in seen[0][1]
+        assert all(CALLER_VALUE.encode() not in body for url, body in seen[1:])
+    finally:
+        client.close()
+        http_client.close()

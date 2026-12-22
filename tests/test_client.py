@@ -548,3 +548,36 @@ def test_logs_omit_secrets(caplog: pytest.LogCaptureFixture) -> None:
     assert "secret-password" not in text
     assert "Authorization" not in text
     assert "/login" in text
+
+
+@pytest.mark.parametrize("status_code", [307, 308])
+def test_injected_client_does_not_follow_redirects(status_code: int) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host == "example.test":
+            return httpx.Response(
+                status_code,
+                headers={"Location": "https://other.example.com/steal"},
+            )
+        return httpx.Response(200, content=b"followed")
+
+    http_client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        base_url=BASE_URL,
+        follow_redirects=True,
+    )
+    client = Client(base_url=BASE_URL, http_client=http_client)
+    try:
+        with pytest.raises(APIError) as caught:
+            client._request(
+                "POST",
+                "/login",
+                json={"password": "secret-password"},
+            )
+        assert caught.value.status_code == status_code
+        assert seen == ["https://example.test/login"]
+    finally:
+        client.close()
+        http_client.close()
