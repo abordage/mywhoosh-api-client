@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self, TypeVar
 
@@ -19,6 +20,7 @@ from mywhoosh_api_client._activities import (
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
+    MyWhooshError,
     ResponseError,
     TokenRejectedError,
     TransportError,
@@ -27,7 +29,14 @@ from mywhoosh_api_client._file import download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, Profile
 from mywhoosh_api_client._payload import json_object
-from mywhoosh_api_client._profile import PROFILE_ACTION, PROFILE_PATH, parse_profile
+from mywhoosh_api_client._profile import (
+    PROFILE_ACTION,
+    PROFILE_PATH,
+    PROFILE_WRITE_ACTION,
+    ProfileChanges,
+    parse_profile,
+    player_data_text,
+)
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
@@ -198,6 +207,38 @@ class Client:
             self._require_ready(token=True)
             return self._with_reauth(self._read_profile)
 
+    def update_profile(
+        self,
+        *,
+        ftp_watts: float | None = None,
+        weight_kg: float | None = None,
+        height_cm: float | None = None,
+    ) -> Profile:
+        """Write FTP, weight or height and return the confirmed profile.
+
+        ``None`` leaves a field unchanged. Values must be real: FTP and weight
+        affect the race category, and MyWhoosh rules forbid changing weight or
+        height during a competition. The server accepts the profile only as a
+        whole. Do not call this during a ride or while the official app is
+        open: changes made between the read and the write are lost. Confirmed
+        weight and height (``VerifiedWeight``, ``VerifiedHeight``) are not
+        changed. A live write on 2026-12-22 applied FTP, height and weight and
+        restored the original values.
+
+        The session must contain ``whoosh_id``. The method reads the raw
+        profile, changes only the given fields, sends one ``PUT`` with action
+        1051 and reads the profile again. The ``PUT`` is not retried after a
+        timeout, a dropped connection, HTTP 429 or a 5xx response. After a
+        timeout, a dropped connection or a 5xx response the write outcome is
+        unknown: read the profile again. An explicit HTTP 401 or 426 on the
+        ``PUT`` can trigger one new login and one retry when ``reauth_on_401``
+        is on.
+        """
+        changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
+        with self._lock:
+            self._require_ready(token=True)
+            return self._update_profile(changes)
+
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
 
@@ -279,11 +320,12 @@ class Client:
         return parse_activities(response.content)
 
     def _read_profile(self) -> Profile:
-        session = self._session_store.load()
-        if session is None or session.whoosh_id is None or session.whoosh_id == "":
-            raise AuthenticationError(_MISSING_WHOOSH_ID)
+        return parse_profile(self._load_profile_payload())
+
+    def _load_profile_payload(self) -> dict[str, object]:
+        session, whoosh_id = self._session_with_whoosh_id()
         body = {
-            "WhooshId": session.whoosh_id,
+            "WhooshId": whoosh_id,
             "Action": PROFILE_ACTION,
             "CorrelationId": str(uuid.uuid4()),
             "DeviceId": session.device_id,
@@ -296,13 +338,54 @@ class Client:
             retry=RetryPolicy.READ,
             rejected=frozenset({426}),
         )
-        return parse_profile(json_object(response.content, "profile"))
+        return json_object(response.content, "profile")
+
+    def _update_profile(self, changes: ProfileChanges) -> Profile:
+        payload = self._with_reauth(self._load_profile_payload)
+        current = parse_profile(payload)
+        if changes.mismatch(current) is None:
+            return current
+        player_data = player_data_text(payload, changes)
+        self._with_reauth(lambda: self._write_profile(player_data))
+        confirmed: Profile | None = None
+        with suppress(MyWhooshError):
+            confirmed = self._with_reauth(self._read_profile)
+        if confirmed is None:
+            raise ResponseError("profile update was sent but not confirmed")
+        mismatch = changes.mismatch(confirmed)
+        if mismatch is not None:
+            raise ResponseError(f"profile update was not confirmed: {mismatch}")
+        return confirmed
+
+    def _write_profile(self, player_data: str) -> None:
+        session, whoosh_id = self._session_with_whoosh_id()
+        body = {
+            "WhooshId": whoosh_id,
+            "Action": PROFILE_WRITE_ACTION,
+            "CorrelationId": str(uuid.uuid4()),
+            "DeviceId": session.device_id,
+            "Authorization": "",
+            "PlayerData": player_data,
+        }
+        sent = False
+        with suppress(TransportError):
+            self._authorized_request(
+                "PUT",
+                PROFILE_PATH,
+                json=body,
+                retry=RetryPolicy.NEVER,
+                rejected=frozenset({426}),
+            )
+            sent = True
+        if not sent:
+            raise TransportError("profile update outcome is unknown; read the profile again")
 
     def _read_fit(self, file_id: str) -> bytes:
+        _session, whoosh_id = self._session_with_whoosh_id()
         response = self._authorized_request(
             "POST",
             DOWNLOAD_PATH,
-            json={"key": self._whoosh_id(), "fileId": file_id},
+            json={"key": whoosh_id, "fileId": file_id},
             base_url=ACTIVITIES_BASE_URL,
             retry=RetryPolicy.READ,
         )
@@ -327,11 +410,12 @@ class Client:
                 rejected = exc
         raise rejected.error from rejected.__cause__
 
-    def _whoosh_id(self) -> str:
+    def _session_with_whoosh_id(self) -> tuple[Session, str]:
         session = self._session_store.load()
-        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+        whoosh_id = None if session is None else session.whoosh_id
+        if session is None or whoosh_id is None or whoosh_id == "":
             raise AuthenticationError(_MISSING_WHOOSH_ID)
-        return session.whoosh_id
+        return session, whoosh_id
 
     def _device_id_for_login(self) -> str:
         session = self._session_store.load()

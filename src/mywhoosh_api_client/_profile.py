@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import math
+import sys
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from mywhoosh_api_client._errors import ResponseError
@@ -10,6 +13,9 @@ from mywhoosh_api_client._models import BestPower, Gender, PowerPassport, Profil
 
 PROFILE_PATH = "/http-service/v1/player/player-data"
 PROFILE_ACTION = 1052
+PROFILE_WRITE_ACTION = 1051
+_PROFILE_TOP_LEVEL = frozenset({"PlayerDataStruct", "PlayerGameData"})
+_UPDATE_TOLERANCE = 0.001
 
 _BEST_POWER = (
     ("BestPower5Second", "seconds_5"),
@@ -188,3 +194,78 @@ def _birth_date(personal: dict[str, object]) -> date | None:
     if parsed is None:
         raise ResponseError("profile response is incomplete: birth_date")
     return parsed
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProfileChanges:
+    """Validated profile values to write. ``None`` leaves a field unchanged."""
+
+    ftp_watts: float | None
+    weight_kg: float | None
+    height_cm: float | None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ftp_watts", _optional_positive("ftp_watts", self.ftp_watts))
+        object.__setattr__(self, "weight_kg", _optional_positive("weight_kg", self.weight_kg))
+        object.__setattr__(self, "height_cm", _optional_positive("height_cm", self.height_cm))
+        if self.ftp_watts is None and self.weight_kg is None and self.height_cm is None:
+            raise ValueError("at least one of ftp_watts, weight_kg, height_cm is required")
+
+    def mismatch(self, profile: Profile) -> str | None:
+        """Return the first requested field that ``profile`` does not match."""
+        checks = (
+            ("ftp_watts", self.ftp_watts, profile.ftp_watts),
+            ("weight_kg", self.weight_kg, profile.weight_kg),
+            ("height_cm", self.height_cm, profile.height_cm),
+        )
+        for name, expected, actual in checks:
+            if expected is None:
+                continue
+            if actual is None or abs(actual - expected) > _UPDATE_TOLERANCE:
+                return name
+        return None
+
+
+def player_data_text(payload: dict[str, object], changes: ProfileChanges) -> str:
+    """Return the whole profile as JSON text with only the requested fields changed."""
+    if set(payload) != _PROFILE_TOP_LEVEL:
+        raise ResponseError("profile response is incomplete: top-level keys")
+    data = payload.get("PlayerDataStruct")
+    game = payload.get("PlayerGameData")
+    if not isinstance(data, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if not isinstance(game, dict):
+        raise ResponseError("profile response is incomplete: PlayerGameData")
+    profile = data.get("PlayerProfileStruct")
+    personal = data.get("PlayerPersonalStruct")
+    if not isinstance(profile, dict) or not isinstance(personal, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if changes.weight_kg is not None:
+        profile["Weight"] = changes.weight_kg
+    if changes.height_cm is not None:
+        profile["HeightCm"] = changes.height_cm
+    if changes.ftp_watts is not None:
+        personal["FtpPlayer"] = changes.ftp_watts
+    encoded: str | None = None
+    failed = False
+    try:
+        encoded = json.dumps(
+            {"PlayerDataStruct": data, "PlayerGameData": game},
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError, RecursionError):
+        failed = True
+    if failed or encoded is None:
+        raise ResponseError("profile update body is not valid JSON") from None
+    return encoded
+
+
+def _optional_positive(name: str, value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    if not 0 < value <= sys.float_info.max:
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    return float(value)

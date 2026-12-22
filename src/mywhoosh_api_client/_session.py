@@ -23,9 +23,9 @@ _FORMAT_VERSION = 1
 class Session:
     """Device id and optional access token and Whoosh id.
 
-    All fields are omitted from ``repr``. ``download_fit`` and ``get_profile``
-    need ``whoosh_id``. A custom store must save that field, or a later read
-    cannot start.
+    All fields are omitted from ``repr``. ``download_fit``, ``get_profile`` and
+    ``update_profile`` need ``whoosh_id``. A custom store must save that field,
+    or a later read cannot start.
     """
 
     device_id: str
@@ -39,8 +39,9 @@ class Session:
 class SessionStore(Protocol):
     """Load and save the device id, access token and Whoosh id for one account.
 
-    ``download_fit`` needs ``whoosh_id``. A store that drops that field forces
-    a new login and still cannot download until the store keeps ``whoosh_id``.
+    ``download_fit``, ``get_profile`` and ``update_profile`` need ``whoosh_id``.
+    A store that drops that field forces a new login and still cannot read the
+    profile until the store keeps ``whoosh_id``.
     """
 
     def load(self) -> Session | None:
