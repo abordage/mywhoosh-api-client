@@ -106,10 +106,11 @@ def send(
     timeout: httpx.Timeout | float,
     user_agent_prefix: str | None = None,
     retry_read: bool = False,
+    retry: bool = True,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
-    retry_unavailable = method in RETRY_ON_UNAVAILABLE or retry_read
+    retry_unavailable = retry and (method in RETRY_ON_UNAVAILABLE or retry_read)
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
     request_headers["User-Agent"] = _user_agent(user_agent_prefix)
@@ -144,8 +145,8 @@ def send(
         else:
             logger.debug("response %s %s status %s", method, path, response.status_code)
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-            retryable = response.status_code == 429 or (
-                response.status_code == 503 and retry_unavailable
+            retryable = retry and (
+                response.status_code == 429 or (response.status_code == 503 and retry_unavailable)
             )
             if not (retryable and attempt < MAX_ATTEMPTS):
                 if response.status_code == 429:

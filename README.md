@@ -17,10 +17,11 @@ you choose to run a command.
 ## Status
 
 This package can log in, log out, list activities, download the original
-FIT file of an activity and read the account profile. Other account methods
-are not implemented yet. A live login succeeded after the device was
-approved by email. A live list read returned activity identifiers, titles,
-types, start times, distance and duration. Distance is kilometres, checked
+FIT file of an activity, read the account profile and update FTP, weight
+and height. Other account methods are not implemented yet. A live login
+succeeded after the device was approved by email. A live list read returned
+activity identifiers, titles, types, start times, distance and duration.
+Distance is kilometres, checked
 against the official app on one activity on 2026-12-22. Duration is the
 value reported by the server and may differ from the duration shown in the
 app. A live download of one activity returned a FIT file. A live read of
@@ -28,7 +29,8 @@ every page used the server page counters; the server chose the page size
 and ignored `limit`. A live profile read on 2026-12-22 confirmed the path,
 the read action and the field units that `get_profile` returns. Lifetime
 distance in kilometres was confirmed by comparing profile speed with the
-activity list.
+activity list. A live write on 2026-12-22 applied FTP, height and weight
+and restored the original values.
 
 ## Requirements
 
@@ -146,7 +148,24 @@ one live account on 2026-12-22. Code 1 comes from published registration
 notes. Any other integer is `unknown`. An empty name is `None`. Birth date
 comes from the personal structure. Missing parts or zeros become `None`. An
 impossible date raises `ResponseError`. Personal fields are omitted from
-`repr`.
+`repr`. `level` and `xp` are the cycling values. Running and rowing have
+their own level and XP since
+[MyWhoosh 5.8.0](https://mywhoosh.com/mywhoosh-5-8-0-more-ways-to-row-more-ways-to-progress/).
+
+`update_profile` writes FTP, weight or height and returns the confirmed
+profile. `None` leaves a field unchanged. Values must be real: FTP and
+weight affect the race category, and MyWhoosh rules forbid changing weight
+or height during a competition. The server accepts the profile only as a
+whole. Do not call this during a ride or while the official app is open:
+changes made between the read and the write are lost. Confirmed weight and
+height (`VerifiedWeight`, `VerifiedHeight`) are not changed. A live write
+on 2026-12-22 applied FTP, height and weight and restored the original
+values.
+
+```python
+profile = client.update_profile(ftp_watts=250, weight_kg=72.5, height_cm=178)
+print(profile.ftp_watts, profile.weight_kg, profile.height_cm)
+```
 
 `httpx` writes the request address at INFO. A signed file address can then
 appear in the application log. The library does not change that logger.

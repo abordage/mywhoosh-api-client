@@ -195,6 +195,9 @@ class Profile(BaseModel):
     ``null`` is ``None``. An empty name is ``None``. Birth date comes from the
     personal structure. Missing parts or zeros become ``None``. An impossible
     date raises ``ResponseError``. All personal fields are omitted from ``repr``.
+    ``level`` and ``xp`` are the cycling values. Running and rowing have their
+    own level and XP since MyWhoosh 5.8.0:
+    https://mywhoosh.com/mywhoosh-5-8-0-more-ways-to-row-more-ways-to-progress/
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")

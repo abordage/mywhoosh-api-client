@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import threading
 import uuid
 from dataclasses import dataclass
@@ -41,6 +43,9 @@ ACTIVITIES_PATH = "/v2/rider/profile/activities"
 DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 LOGIN_ACTION = 1001
 PROFILE_ACTION = 1052
+PROFILE_WRITE_ACTION = 1051
+_PROFILE_TOP_LEVEL = frozenset({"PlayerDataStruct", "PlayerGameData"})
+_UPDATE_TOLERANCE = 0.001
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _SESSION_BUSY = "already logged in"
@@ -233,6 +238,50 @@ class Client:
                 raise AuthenticationError(_MISSING_WHOOSH_ID)
             return self._get_profile(whoosh_id, session.device_id)
 
+    def update_profile(
+        self,
+        *,
+        ftp_watts: float | None = None,
+        weight_kg: float | None = None,
+        height_cm: float | None = None,
+    ) -> Profile:
+        """Write FTP, weight or height and return the confirmed profile.
+
+        ``None`` leaves a field unchanged. Values must be real: FTP and weight
+        affect the race category, and MyWhoosh rules forbid changing weight or
+        height during a competition. The server accepts the profile only as a
+        whole. Do not call this during a ride or while the official app is
+        open: changes made between the read and the write are lost. Confirmed
+        weight and height (``VerifiedWeight``, ``VerifiedHeight``) are not
+        changed. A live write on 2026-12-22 applied FTP, height and weight and
+        restored the original values.
+
+        The session must contain ``whoosh_id``. The method reads the raw
+        profile, changes only the given fields, sends one ``PUT`` with action
+        1051 and reads the profile again. The ``PUT`` is not retried.
+        """
+        ftp_watts = _optional_positive("ftp_watts", ftp_watts)
+        weight_kg = _optional_positive("weight_kg", weight_kg)
+        height_cm = _optional_positive("height_cm", height_cm)
+        if ftp_watts is None and weight_kg is None and height_cm is None:
+            raise ValueError("at least one of ftp_watts, weight_kg, height_cm is required")
+        with self._lock:
+            if self._closed:
+                raise TransportError("client is closed")
+            if not self._token_present():
+                raise AuthenticationError("token is missing")
+            whoosh_id = self._whoosh_id()
+            session = self._session_store.load()
+            if session is None:
+                raise AuthenticationError(_MISSING_WHOOSH_ID)
+            return self._update_profile(
+                whoosh_id,
+                session.device_id,
+                ftp_watts=ftp_watts,
+                weight_kg=weight_kg,
+                height_cm=height_cm,
+            )
+
     def iter_activities(self) -> Iterator[Activity]:
         """Yield every activity, newest first, requesting pages as they are read.
 
@@ -344,6 +393,10 @@ class Client:
         return _parse_activities(response.content)
 
     def _get_profile(self, whoosh_id: str, device_id: str) -> Profile:
+        payload = self._load_profile_payload(whoosh_id, device_id)
+        return parse_profile(payload)
+
+    def _load_profile_payload(self, whoosh_id: str, device_id: str) -> dict[str, object]:
         body = {
             "WhooshId": whoosh_id,
             "Action": PROFILE_ACTION,
@@ -352,20 +405,20 @@ class Client:
             "Authorization": "",
         }
         try:
-            return self._read_profile(body)
+            return self._read_profile_payload(body)
         except AuthenticationError:
             if not self._can_reauth():
                 raise
-            return self._retry_profile(body)
+            return self._retry_profile_payload(body)
         except APIError as exc:
             if exc.status_code != 426 or not self._can_reauth():
                 raise
-            return self._retry_profile(body)
+            return self._retry_profile_payload(body)
 
     def _can_reauth(self) -> bool:
         return self._reauth_on_401 and self._username is not None and self._password is not None
 
-    def _retry_profile(self, body: dict[str, object]) -> Profile:
+    def _retry_profile_payload(self, body: dict[str, object]) -> dict[str, object]:
         username = self._username
         password = self._password
         if username is None or password is None:
@@ -378,11 +431,11 @@ class Client:
         body["DeviceId"] = session.device_id
         body["CorrelationId"] = str(uuid.uuid4())
         try:
-            return self._read_profile(body)
+            return self._read_profile_payload(body)
         except AuthenticationError:
             raise AuthenticationError("token was rejected") from None
 
-    def _read_profile(self, body: dict[str, object]) -> Profile:
+    def _read_profile_payload(self, body: dict[str, object]) -> dict[str, object]:
         response = self._request(
             "POST",
             PROFILE_PATH,
@@ -390,7 +443,70 @@ class Client:
             retry_read=True,
             reauth=False,
         )
-        return parse_profile(_json_object(response.content, "profile"))
+        return _json_object(response.content, "profile")
+
+    def _update_profile(
+        self,
+        whoosh_id: str,
+        device_id: str,
+        *,
+        ftp_watts: float | None,
+        weight_kg: float | None,
+        height_cm: float | None,
+    ) -> Profile:
+        payload = self._load_profile_payload(whoosh_id, device_id)
+        current = parse_profile(payload)
+        _require_profile_shape(payload)
+        if _profile_already_matches(
+            current, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
+        ):
+            return current
+        changed = _changed_profile_payload(
+            payload, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
+        )
+        player_data = _player_data_text(changed)
+        session = self._session_store.load()
+        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+            raise AuthenticationError(_MISSING_WHOOSH_ID)
+        write_body = {
+            "WhooshId": session.whoosh_id,
+            "Action": PROFILE_WRITE_ACTION,
+            "CorrelationId": str(uuid.uuid4()),
+            "DeviceId": session.device_id,
+            "Authorization": "",
+            "PlayerData": player_data,
+        }
+        write_failed = False
+        try:
+            self._request(
+                "PUT",
+                PROFILE_PATH,
+                json=write_body,
+                retry_read=False,
+                reauth=False,
+                retry=False,
+            )
+        except TransportError:
+            write_failed = True
+        if write_failed:
+            raise TransportError(
+                "profile update outcome is unknown; read the profile again"
+            ) from None
+        confirm_failed = False
+        confirmed: Profile | None = None
+        try:
+            confirmed_payload = self._load_profile_payload(session.whoosh_id, session.device_id)
+            confirmed = parse_profile(confirmed_payload)
+        except (APIError, AuthenticationError, ResponseError, TransportError):
+            confirm_failed = True
+        if confirm_failed or confirmed is None:
+            raise ResponseError("profile update was sent but not confirmed") from None
+        mismatch = _unconfirmed_field(
+            confirmed, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm
+        )
+        if mismatch is not None:
+            raise ResponseError(f"profile update was not confirmed: {mismatch}")
+        return confirmed
 
     def _download_fit(self, activity: Activity) -> bytes:
         try:
@@ -464,6 +580,7 @@ class Client:
         base_url: str = DEFAULT_BASE_URL,
         retry_read: bool = False,
         reauth: bool = True,
+        retry: bool = True,
     ) -> Response:
         """Send one request and return its status and body."""
         with self._lock:
@@ -483,6 +600,7 @@ class Client:
                     json,
                     base_url=base_url,
                     retry_read=retry_read,
+                    retry=retry,
                 )
             except APIError as exc:
                 if exc.status_code != 401 or not authorize:
@@ -507,6 +625,7 @@ class Client:
                             json,
                             base_url=base_url,
                             retry_read=retry_read,
+                            retry=retry,
                         )
                     except APIError as retry_exc:
                         if retry_exc.status_code == 401:
@@ -524,6 +643,7 @@ class Client:
         *,
         base_url: str,
         retry_read: bool,
+        retry: bool = True,
     ) -> Response:
         with self._lock:
             response = send(
@@ -537,6 +657,7 @@ class Client:
                 timeout=self._timeout,
                 user_agent_prefix=self._user_agent_prefix,
                 retry_read=retry_read,
+                retry=retry,
             )
         return Response(status_code=response.status_code, content=response.content)
 
@@ -544,6 +665,99 @@ class Client:
 def _require_label(name: str, value: str) -> None:
     if value == "" or value.strip() != value:
         raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
+
+
+def _optional_positive(name: str, value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    return number
+
+
+def _require_profile_shape(payload: dict[str, object]) -> None:
+    if set(payload) != _PROFILE_TOP_LEVEL:
+        raise ResponseError("profile response is incomplete: top-level keys")
+    if not isinstance(payload.get("PlayerDataStruct"), dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if not isinstance(payload.get("PlayerGameData"), dict):
+        raise ResponseError("profile response is incomplete: PlayerGameData")
+
+
+def _profile_already_matches(
+    profile: Profile,
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> bool:
+    return (
+        _unconfirmed_field(profile, ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
+        is None
+    )
+
+
+def _unconfirmed_field(
+    profile: Profile,
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> str | None:
+    checks = (
+        ("ftp_watts", ftp_watts, profile.ftp_watts),
+        ("weight_kg", weight_kg, profile.weight_kg),
+        ("height_cm", height_cm, profile.height_cm),
+    )
+    for name, expected, actual in checks:
+        if expected is None:
+            continue
+        if actual is None or abs(actual - expected) > _UPDATE_TOLERANCE:
+            return name
+    return None
+
+
+def _changed_profile_payload(
+    payload: dict[str, object],
+    *,
+    ftp_watts: float | None,
+    weight_kg: float | None,
+    height_cm: float | None,
+) -> dict[str, object]:
+    changed = copy.deepcopy(payload)
+    data = changed["PlayerDataStruct"]
+    if not isinstance(data, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    profile = data.get("PlayerProfileStruct")
+    personal = data.get("PlayerPersonalStruct")
+    if not isinstance(profile, dict) or not isinstance(personal, dict):
+        raise ResponseError("profile response is incomplete: PlayerDataStruct")
+    if weight_kg is not None:
+        profile["Weight"] = weight_kg
+    if height_cm is not None:
+        profile["HeightCm"] = height_cm
+    if ftp_watts is not None:
+        personal["FtpPlayer"] = ftp_watts
+    return changed
+
+
+def _player_data_text(payload: dict[str, object]) -> str:
+    body = {
+        "PlayerDataStruct": payload["PlayerDataStruct"],
+        "PlayerGameData": payload["PlayerGameData"],
+    }
+    encoded: str | None = None
+    failed = False
+    try:
+        encoded = json.dumps(body, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        failed = True
+    if failed or encoded is None:
+        raise ResponseError("profile update body is not valid JSON") from None
+    return encoded
 
 
 def _require_positive_int(name: str, value: object) -> int:
