@@ -177,6 +177,18 @@ def _assert_clean_error(caught: pytest.ExceptionInfo[BaseException]) -> None:
     assert caught.value.__context__ is None
 
 
+def _assert_clean_chain(caught: pytest.ExceptionInfo[BaseException]) -> None:
+    parts = [str(caught.value)]
+    cause = caught.value.__cause__
+    if cause is not None:
+        parts.append(str(cause))
+    if caught.value.__context__ is not None:
+        parts.append(str(caught.value.__context__))
+    text = " ".join(parts)
+    for secret in (FIRST_NAME, LAST_NAME, "72.5", WHOOSH_ID, ACCESS, CALLER_VALUE):
+        assert secret not in text
+
+
 def _serve(
     state: dict[str, object],
     *,
@@ -325,9 +337,11 @@ def test_put_token_rejection_without_reauth_is_not_retried(status: int) -> None:
         return httpx.Response(status)
 
     with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
-        error: type[BaseException] = AuthenticationError if status == 401 else APIError
-        with pytest.raises(error):
+        with pytest.raises(AuthenticationError, match="token was rejected") as caught:
             client.update_profile(ftp_watts=241.0)
+        assert isinstance(caught.value.__cause__, APIError)
+        assert caught.value.__cause__.status_code == status
+        _assert_clean_chain(caught)
         assert len(puts) == 1
         assert len(reads) == 1
 
@@ -396,6 +410,79 @@ def test_put_token_rejection_with_reauth_retries_once(status: int) -> None:
         profile = client.update_profile(ftp_watts=241.0)
         assert profile.ftp_watts == 241.0
         assert calls == {"login": 2, "put": 2}
+
+
+@pytest.mark.parametrize("status", [401, 426])
+def test_second_put_rejection_after_reauth_keeps_the_retry_error(status: int) -> None:
+    state = _profile_body()
+    calls = {"login": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        if request.method == "PUT":
+            calls["put"] += 1
+            return httpx.Response(status)
+        return _json_response(state)
+
+    with _logged_in_client(handler) as client:
+        if status == 401:
+            with pytest.raises(AuthenticationError, match="token was rejected") as auth_caught:
+                client.update_profile(ftp_watts=241.0)
+            assert isinstance(auth_caught.value.__cause__, APIError)
+            assert auth_caught.value.__cause__.status_code == 401
+            _assert_clean_chain(auth_caught)
+        else:
+            with pytest.raises(APIError, match="426") as api_caught:
+                client.update_profile(ftp_watts=241.0)
+            assert api_caught.value.status_code == 426
+            _assert_clean_chain(api_caught)
+        assert calls == {"login": 2, "put": 2}
+
+
+def test_first_read_426_without_reauth_raises_authentication_error() -> None:
+    puts: list[httpx.Request] = []
+    reads: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            puts.append(request)
+            return httpx.Response(200, content=b"")
+        reads.append(request)
+        return httpx.Response(426)
+
+    with _client(handler) as (client, _store):
+        with pytest.raises(AuthenticationError, match="token was rejected") as caught:
+            client.update_profile(ftp_watts=241.0)
+        assert isinstance(caught.value.__cause__, APIError)
+        assert caught.value.__cause__.status_code == 426
+        _assert_clean_chain(caught)
+        assert puts == []
+        assert len(reads) == 1
+
+
+def test_confirm_read_failure_after_put_stays_response_error() -> None:
+    state = _profile_body()
+    calls = {"read": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            calls["put"] += 1
+            _apply_player_data(state, _player_data(request))
+            return httpx.Response(200, content=b"")
+        calls["read"] += 1
+        if calls["put"] == 1:
+            return httpx.Response(426)
+        return _json_response(state)
+
+    with _client(handler) as (client, _store):
+        with pytest.raises(
+            ResponseError, match="profile update was sent but not confirmed"
+        ) as caught:
+            client.update_profile(ftp_watts=241.0)
+        _assert_clean_error(caught)
+        assert calls == {"read": 2, "put": 1}
 
 
 def test_put_401_then_login_timeout_keeps_the_login_error() -> None:

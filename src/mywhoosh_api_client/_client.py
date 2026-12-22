@@ -202,6 +202,9 @@ class Client:
         progress keep zero. ``gender`` uses codes confirmed as male on one live
         account on 2026-12-22; female comes from published registration notes.
         On 2026-12-22 an invalid token returned HTTP 426 for this read.
+        A rejected token raises ``AuthenticationError``. The HTTP status stays
+        on ``__cause__``. If the same status returns after a new login, the
+        error is ``APIError``.
         """
         with self._lock:
             self._require_ready(token=True)
@@ -232,7 +235,10 @@ class Client:
         timeout, a dropped connection or a 5xx response the write outcome is
         unknown: read the profile again. An explicit HTTP 401 or 426 on the
         ``PUT`` can trigger one new login and one retry when ``reauth_on_401``
-        is on.
+        is on. A rejected token raises ``AuthenticationError``. The HTTP
+        status stays on ``__cause__``. If the same status returns after a new
+        login, the error is ``APIError``. A failed confirming read still raises
+        ``ResponseError``.
         """
         changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
         with self._lock:
@@ -402,13 +408,18 @@ class Client:
             return operation()
         except TokenRejectedError as exc:
             rejected = exc
+        retried = False
         if self._credentials is not None:
             self._login(*self._credentials)
+            retried = True
             try:
                 return operation()
             except TokenRejectedError as exc:
                 rejected = exc
-        raise rejected.error from rejected.__cause__
+        error = rejected.retry_error if retried else rejected.error
+        if error is rejected.__cause__:
+            raise error from None
+        raise error from rejected.__cause__
 
     def _session_with_whoosh_id(self) -> tuple[Session, str]:
         session = self._session_store.load()
@@ -457,7 +468,10 @@ class Client:
             if exc.status_code == 401:
                 raise TokenRejectedError(AuthenticationError("token was rejected")) from exc
             if exc.status_code in rejected:
-                raise TokenRejectedError(exc) from None
+                raise TokenRejectedError(
+                    AuthenticationError("token was rejected"),
+                    retry_error=exc,
+                ) from exc
             raise
 
     def _request(

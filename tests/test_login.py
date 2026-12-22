@@ -680,3 +680,19 @@ def test_login_redirect_does_not_send_password_to_another_host(status_code: int)
     finally:
         client.close()
         http_client.close()
+
+
+def test_login_426_stays_api_error() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(426)
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(APIError, match="426") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    assert caught.value.status_code == 426
+    assert calls == {"count": 1}
+    client.close()
+    http_client.close()

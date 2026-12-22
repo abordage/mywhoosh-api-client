@@ -884,3 +884,21 @@ def test_file_429_retry_wait_over_limit_raises_rate_limit_error(
         client.download_fit(_activity())
     client.close()
     http_client.close()
+
+
+def test_download_426_stays_api_error() -> None:
+    calls = {"download": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == DOWNLOAD_PATH:
+            calls["download"] += 1
+            return httpx.Response(426)
+        return httpx.Response(200, content=FIT)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError, match="426") as caught:
+        client.download_fit(_activity())
+    assert caught.value.status_code == 426
+    assert calls == {"download": 1}
+    client.close()
+    http_client.close()
