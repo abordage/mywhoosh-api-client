@@ -29,7 +29,7 @@ from mywhoosh_api_client._transport import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
@@ -174,9 +174,11 @@ class Client:
     def list_activities(self, *, page: int = 1, limit: int = 20) -> ActivityPage:
         """Return one page of activities, newest first.
 
-        The server may return fewer records than ``limit``.
-        ``distance_km`` is kilometres. ``duration`` is the server value and
-        may differ from the duration shown in the official app.
+        On 2026-12-22 the server returned the same records for ``limit`` 3, 10,
+        20 and 100, so the server chooses the page size. A page after the last
+        page raises ``ResponseError``. Use ``iter_activities`` to read the full
+        list. ``distance_km`` is kilometres. ``duration`` is the server value
+        and may differ from the duration shown in the official app.
         """
         page = _require_positive_int("page", page)
         limit = _require_positive_int("limit", limit)
@@ -204,6 +206,42 @@ class Client:
                 raise ValueError("activity has no activity_file_id")
             self._whoosh_id()
             return self._download_fit(activity)
+
+    def iter_activities(self) -> Iterator[Activity]:
+        """Yield every activity, newest first, requesting pages as they are read.
+
+        The first request is sent on the first ``next()``. A repeated ``id`` is
+        skipped. Reading stops when the requested page is greater than or equal
+        to ``total_pages``, or when a page is empty. The page after the last
+        page is not requested. ``total_pages`` is taken from the latest
+        response. A non-empty page without ``total_pages``, or with a
+        ``current_page`` that does not match the requested page, raises
+        ``ResponseError``. An error on a later page is raised as is; records
+        already yielded stay with the caller. If an activity is deleted while
+        reading, a record can be skipped or the next request can raise
+        ``ResponseError``. The client cannot avoid that skip. Start the read
+        again in that case.
+        """
+        seen: set[str] = set()
+        page_number = 1
+        while True:
+            page = self.list_activities(page=page_number)
+            if not page.activities:
+                return
+            if page.total_pages is None:
+                raise ResponseError("activities response is incomplete: data.totalPages")
+            if page.current_page is None:
+                raise ResponseError("activities response is incomplete: data.currentPage")
+            if page.current_page != page_number:
+                raise ResponseError("activities current_page does not match the requested page")
+            for activity in page.activities:
+                if activity.id in seen:
+                    continue
+                seen.add(activity.id)
+                yield activity
+            if page_number >= page.total_pages:
+                return
+            page_number += 1
 
     def _login(self, username: str, password: str) -> LoginResult:
         device_id = self._device_id_for_login()
