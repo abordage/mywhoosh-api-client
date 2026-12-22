@@ -132,6 +132,8 @@ def send(
     waited = 0.0
     for attempt in range(1, MAX_ATTEMPTS + 1):
         logger.debug("request %s %s attempt %s", method, path, attempt)
+        transport_failure = "request failed"
+        should_retry = False
         try:
             response = http.request(
                 method,
@@ -142,57 +144,71 @@ def send(
                 timeout=timeout,
                 follow_redirects=False,
             )
-        except httpx.TimeoutException as exc:
-            if not retry_unavailable or attempt == MAX_ATTEMPTS:
-                raise TransportError("request timed out") from exc
-            try:
-                waited = _pause(attempt, None, waited)
-            except _RetryLimitError:
-                raise TransportError("retry wait exceeds limit") from exc
-            continue
-        except httpx.TransportError as exc:
-            if not retry_unavailable or attempt == MAX_ATTEMPTS:
-                raise TransportError("connection failed") from exc
-            try:
-                waited = _pause(attempt, None, waited)
-            except _RetryLimitError:
-                raise TransportError("retry wait exceeds limit") from exc
-            continue
-        except httpx.HTTPError as exc:
-            raise TransportError("request failed") from exc
-
-        logger.debug("response %s %s status %s", method, path, response.status_code)
-        retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-        if response.status_code == 429 and attempt < MAX_ATTEMPTS:
-            try:
-                waited = _pause(attempt, retry_after, waited)
-            except _RetryLimitError as exc:
+        except httpx.TimeoutException:
+            if retry_unavailable and attempt < MAX_ATTEMPTS:
+                should_retry = True
+            else:
+                transport_failure = "request timed out"
+        except httpx.TransportError:
+            if retry_unavailable and attempt < MAX_ATTEMPTS:
+                should_retry = True
+            else:
+                transport_failure = "connection failed"
+        except httpx.HTTPError:
+            transport_failure = "request failed"
+        else:
+            logger.debug("response %s %s status %s", method, path, response.status_code)
+            retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+            if response.status_code == 429 and attempt < MAX_ATTEMPTS:
+                retry_after_limit: float | None = None
+                retry_exceeded = False
+                try:
+                    waited = _pause(attempt, retry_after, waited)
+                except _RetryLimitError as exc:
+                    retry_exceeded = True
+                    retry_after_limit = exc.retry_after
+                if retry_exceeded:
+                    raise RateLimitError(
+                        "retry wait exceeds limit",
+                        status_code=429,
+                        retry_after=retry_after_limit,
+                    )
+                continue
+            if response.status_code == 503 and retry_unavailable and attempt < MAX_ATTEMPTS:
+                retry_after_limit = None
+                retry_exceeded = False
+                try:
+                    waited = _pause(attempt, retry_after, waited)
+                except _RetryLimitError as exc:
+                    retry_exceeded = True
+                    retry_after_limit = exc.retry_after
+                if retry_exceeded:
+                    raise RateLimitError(
+                        "retry wait exceeds limit",
+                        status_code=503,
+                        retry_after=retry_after_limit,
+                    )
+                continue
+            if response.status_code == 429:
                 raise RateLimitError(
-                    "retry wait exceeds limit",
+                    "rate limited",
                     status_code=429,
-                    retry_after=exc.retry_after,
-                ) from None
-            continue
-        if response.status_code == 503 and retry_unavailable and attempt < MAX_ATTEMPTS:
+                    retry_after=retry_after,
+                )
+            if response.status_code >= 300:
+                raise APIError(
+                    f"request failed with status {response.status_code}",
+                    status_code=response.status_code,
+                )
+            return response
+        if should_retry:
+            retry_exceeded = False
             try:
-                waited = _pause(attempt, retry_after, waited)
-            except _RetryLimitError as exc:
-                raise RateLimitError(
-                    "retry wait exceeds limit",
-                    status_code=503,
-                    retry_after=exc.retry_after,
-                ) from None
+                waited = _pause(attempt, None, waited)
+            except _RetryLimitError:
+                retry_exceeded = True
+            if retry_exceeded:
+                raise TransportError("retry wait exceeds limit")
             continue
-        if response.status_code == 429:
-            raise RateLimitError(
-                "rate limited",
-                status_code=429,
-                retry_after=retry_after,
-            )
-        if response.status_code >= 300:
-            raise APIError(
-                f"request failed with status {response.status_code}",
-                status_code=response.status_code,
-            )
-        return response
+        raise TransportError(transport_failure)
     raise TransportError("request failed")

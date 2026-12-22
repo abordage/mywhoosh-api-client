@@ -448,6 +448,22 @@ def test_non_utf8_login_response_raises_response_error() -> None:
     http_client.close()
 
 
+def test_login_timeout_does_not_keep_the_request() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    client, http_client = _login_client(handler)
+    with pytest.raises(TransportError, match="timed out") as caught:
+        client.login(USERNAME, CALLER_VALUE)
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert CALLER_VALUE not in text
+    assert "httpx." not in text
+    client.close()
+    http_client.close()
+
+
 def test_login_logs_omit_password_and_token(caplog: pytest.LogCaptureFixture) -> None:
     seen: dict[str, object] = {}
 

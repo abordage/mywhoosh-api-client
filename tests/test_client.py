@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -25,6 +26,13 @@ def _client(
     finally:
         client.close()
         http_client.close()
+
+
+def _assert_detached(exc: BaseException) -> None:
+    assert exc.__cause__ is None
+    assert exc.__context__ is None
+    text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    assert "httpx." not in text
 
 
 def test_success_sets_user_agent() -> None:
@@ -423,7 +431,7 @@ def test_timeout_is_wrapped() -> None:
         pytest.raises(TransportError, match="timed out") as caught,
     ):
         client._request("POST", "/write")
-    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+    _assert_detached(caught.value)
 
 
 def test_get_retries_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -456,7 +464,7 @@ def test_timeout_retry_over_limit_stays_transport_error(
         pytest.raises(TransportError, match="retry wait exceeds limit") as caught,
     ):
         client._request("GET", "/ping")
-    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+    _assert_detached(caught.value)
     assert not isinstance(caught.value, RateLimitError)
 
 
@@ -474,6 +482,7 @@ def test_503_retry_over_limit_raises_rate_limit_error(
     assert caught.value.status_code == 503
     assert caught.value.retry_after == 3600.0
     assert sleeps == []
+    _assert_detached(caught.value)
 
 
 def test_query_only_path_is_logged_without_query(caplog: pytest.LogCaptureFixture) -> None:
@@ -502,7 +511,7 @@ def test_connection_retry_over_limit_stays_transport_error(
         pytest.raises(TransportError, match="retry wait exceeds limit") as caught,
     ):
         client._request("GET", "/ping")
-    assert isinstance(caught.value.__cause__, httpx.ConnectError)
+    _assert_detached(caught.value)
     assert not isinstance(caught.value, RateLimitError)
 
 
@@ -515,7 +524,7 @@ def test_post_does_not_retry_connection_error() -> None:
         pytest.raises(TransportError, match="connection failed") as caught,
     ):
         client._request("POST", "/write")
-    assert isinstance(caught.value.__cause__, httpx.ConnectError)
+    _assert_detached(caught.value)
 
 
 def test_other_http_error_is_wrapped() -> None:
@@ -527,7 +536,7 @@ def test_other_http_error_is_wrapped() -> None:
         pytest.raises(TransportError, match="request failed") as caught,
     ):
         client._request("GET", "/ping")
-    assert isinstance(caught.value.__cause__, httpx.DecodingError)
+    _assert_detached(caught.value)
 
 
 def test_logs_omit_secrets(caplog: pytest.LogCaptureFixture) -> None:
