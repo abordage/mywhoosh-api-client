@@ -24,7 +24,7 @@ from mywhoosh_api_client._session import MemorySessionStore, Session, SessionSto
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
     send,
-    validate_user_agent_product,
+    validate_user_agent_prefix,
 )
 
 if TYPE_CHECKING:
@@ -58,8 +58,9 @@ class Client:
 
     Paths must be relative. An absolute URL is rejected so the token cannot be
     sent to another host. ``platform`` defaults to ``Android``. ``device_name``
-    defaults to ``mywhoosh-api-client``. ``user_agent_product`` is an optional
-    ``token/version`` product prepended to the library User-Agent.
+    defaults to ``mywhoosh-api-client``. ``user_agent_prefix`` is an optional
+    ``name/version`` prefix, with an optional contact comment, prepended to the
+    library User-Agent. A User-Agent on an injected ``http_client`` is replaced.
     ``base_url`` defaults to the public API.
     """
 
@@ -72,13 +73,13 @@ class Client:
         session_store: SessionStore | None = None,
         platform: str = DEFAULT_PLATFORM,
         device_name: str = DEFAULT_DEVICE_NAME,
-        user_agent_product: str | None = None,
+        user_agent_prefix: str | None = None,
         reauth_on_401: bool = False,
     ) -> None:
         _require_label("platform", platform)
         _require_label("device_name", device_name)
-        if user_agent_product is not None:
-            validate_user_agent_product(user_agent_product)
+        if user_agent_prefix is not None:
+            validate_user_agent_prefix(user_agent_prefix)
         self._base_url = base_url
         self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         self._lock = threading.RLock()
@@ -88,7 +89,7 @@ class Client:
         self._session_store = session_store if session_store is not None else MemorySessionStore()
         self._platform = platform
         self._device_name = device_name
-        self._user_agent_product = user_agent_product
+        self._user_agent_prefix = user_agent_prefix
         self._reauth_on_401 = reauth_on_401
         self._username: str | None = None
         self._password: str | None = None
@@ -252,7 +253,7 @@ class Client:
                 content=content,
                 json=json_body,
                 timeout=self._timeout,
-                user_agent_product=self._user_agent_product,
+                user_agent_prefix=self._user_agent_prefix,
             )
         return Response(status_code=response.status_code, content=response.content)
 

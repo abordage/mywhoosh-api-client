@@ -43,7 +43,17 @@ def test_success_sets_user_agent() -> None:
     assert seen["url"] == "https://example.test/ping"
 
 
-def test_user_agent_product_is_prepended() -> None:
+@pytest.mark.parametrize(
+    ("prefix", "expected_start"),
+    [
+        ("my-app/1.0", "my-app/1.0 mywhoosh-api-client/"),
+        (
+            "my-app/1.0 (+https://example.com/contact)",
+            "my-app/1.0 (+https://example.com/contact) mywhoosh-api-client/",
+        ),
+    ],
+)
+def test_user_agent_prefix_is_prepended(prefix: str, expected_start: str) -> None:
     seen: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -54,21 +64,55 @@ def test_user_agent_product_is_prepended() -> None:
     client = Client(
         base_url=BASE_URL,
         http_client=http_client,
-        user_agent_product="wattkeeper/0.3",
+        user_agent_prefix=prefix,
     )
     client._request("GET", "/ping")
-    assert seen["user_agent"].startswith("wattkeeper/0.3 mywhoosh-api-client/")
+    assert seen["user_agent"].startswith(expected_start)
+    assert "(+https://github.com/abordage/mywhoosh-api-client)" in seen["user_agent"]
     client.close()
     http_client.close()
 
 
 @pytest.mark.parametrize(
-    "product",
-    ["wattkeeper", "wattkeeper/", "/0.3", "wattkeeper/0.3 extra", " wattkeeper/0.3"],
+    "prefix",
+    [
+        "my-app",
+        "my-app/",
+        "/1.0",
+        "My App/1.0",
+        "my-app/1.0 extra",
+        "my-app/1.0 ()",
+        "my-app/1.0 (+https://example.com/contact",
+        "my-app/1.0 (foo (bar))",
+        " my-app/1.0",
+        "my-app/1.0 ",
+        "my-app/1.0\r\n",
+        "my-app/1.0 (контакт)",
+    ],
 )
-def test_user_agent_product_must_be_token_slash_version(product: str) -> None:
-    with pytest.raises(ValueError, match="user_agent_product"):
-        Client(base_url=BASE_URL, user_agent_product=product)
+def test_user_agent_prefix_must_match_the_documented_format(prefix: str) -> None:
+    with pytest.raises(ValueError, match="user_agent_prefix must look like"):
+        Client(base_url=BASE_URL, user_agent_prefix=prefix)
+
+
+def test_injected_http_client_user_agent_is_replaced() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["user_agent"] = request.headers["User-Agent"]
+        return httpx.Response(200, content=b"ok")
+
+    http_client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        base_url=BASE_URL,
+        headers={"User-Agent": "injected-client/1.0"},
+    )
+    client = Client(base_url=BASE_URL, http_client=http_client)
+    client._request("GET", "/ping")
+    assert seen["user_agent"].startswith("mywhoosh-api-client/")
+    assert "injected-client/1.0" not in seen["user_agent"]
+    client.close()
+    http_client.close()
 
 
 def test_default_base_url_is_the_public_api() -> None:
