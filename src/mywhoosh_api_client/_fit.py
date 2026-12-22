@@ -1,4 +1,4 @@
-"""FIT header and length checks. The CRC is not verified."""
+"""FIT header and length checks. The CRC is not checked."""
 
 from mywhoosh_api_client._errors import ResponseError
 

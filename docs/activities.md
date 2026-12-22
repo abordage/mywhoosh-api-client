@@ -2,11 +2,17 @@
 
 ## List
 
-`list_activities` returns one page, newest first. `page` defaults to 1.
-`limit` defaults to 20 and is sent to the server. The server chooses the page
-size and does not use `limit`.
+`list_activities` returns one page, newest first. `page` defaults to 1. `limit` defaults to 20.
+
+`limit` is a hint: the server may return a different number of activities.
 
 A page after the last page raises `ResponseError`, not an empty list.
+
+```python
+page = client.list_activities()
+for activity in page.activities:
+    print(activity.id, activity.title, activity.distance_km, activity.duration)
+```
 
 ## Fields
 
@@ -27,41 +33,34 @@ A page after the last page raises `ResponseError`, not an empty list.
 | `ActivityPage.total_pages` | count | omitted by the server |
 | `ActivityPage.total_count` | count | omitted by the server |
 
-`distance_km` is kilometres. `duration` is the value reported by the server
-and may differ from the duration shown in the official app.
+`distance_km` is kilometres. `duration` is the value reported by the server and may differ from the duration shown in the official app.
 
 ## All activities
 
-`iter_activities` yields every activity and requests the next page only when
-the caller reads further. The whole list is `list(client.iter_activities())`.
+`iter_activities` yields every activity and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
 
-The first request is sent on the first `next()`. Reading stops when the
-requested page is greater than or equal to `total_pages`, or when a page is
-empty. A repeated `id` is skipped.
+The first request is sent on the first `next()`. Reading stops when the requested page is greater than or equal to `total_pages`, or when a page is empty. A repeated `id` is skipped.
 
-A non-empty page without `total_pages`, or with a `current_page` that does not
-match the requested page, raises `ResponseError`.
+A non-empty page without `total_pages`, or with a `current_page` that does not match the requested page, raises `ResponseError`.
 
-If an activity is deleted while reading, a record can be skipped or the next
-request can raise `ResponseError`. Start the read again in that case.
+If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
 
 ## FIT file
 
-`download_fit` returns the original FIT bytes of one activity. The activity
-must have `activity_file_id`. The session must contain `whoosh_id`.
+`download_fit` returns the original FIT bytes of one activity. The activity must have `activity_file_id`. The session must contain `whoosh_id`.
 
-The method asks the API for a new file address on every call and does not keep
-that address. The file host does not receive the access token. Only `https` on
-port 443 is accepted.
+```python
+fit_bytes = client.download_fit(activity)
+print(len(fit_bytes))
+```
 
-The method checks the FIT header size and the declared length. It does not
-verify the CRC. A GPX or XML body raises `ResponseError`. The file size limit
-is 32 MiB.
+The method asks for a new file address on every call and does not keep that address. The file host does not receive the access token. Only `https` on port 443 is accepted.
+
+The method checks the FIT header size and the declared length. It does not check the CRC. A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
 
 ## File address in the log
 
-`httpx` writes the request address at INFO. A signed file address can then
-appear in the application log. The library does not change that logger.
+`httpx` writes the request address at INFO. A signed file address can then appear in the application log. The library does not change that logger.
 
 To keep the address out of the log:
 
@@ -70,6 +69,3 @@ import logging
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 ```
-
-Live checks of the activity list and FIT download are listed in
-[live verification](live-verification.md).

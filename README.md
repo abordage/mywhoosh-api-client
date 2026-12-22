@@ -7,12 +7,13 @@
 
 Unofficial Python client for a MyWhoosh account.
 
-Not affiliated with MyWhoosh.
+This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
-The MyWhoosh terms do not grant a public API and do not name unofficial clients.
-Using this library can put the account at risk, and MyWhoosh can ask for the
-repository to be taken down. Call it only for your own account, and only when
-you choose to run a command.
+The [MyWhoosh terms](https://mywhoosh.com/terms-and-conditions/) prohibit extracting data with robots, and a breach can lead to suspension of the account. Read the terms and decide for yourself. Use the library only with your own account.
+
+Tested by the maintainer against the live service.
+
+Until 1.0, incompatible changes go out in minor versions and are marked in the changelog.
 
 ## Installation
 
@@ -24,65 +25,45 @@ pip install mywhoosh-api-client
 
 ## Quick start
 
-The first login is confirmed by email. Close the official MyWhoosh app before
-logging in with this client.
+Close the official MyWhoosh app before logging in. The caller passes the password. The library does not search the environment or the keychain for it.
 
-The caller passes the password. The library does not search the environment or
-the keychain for it.
+On the first run, `login()` raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then run the program again with the same session store.
 
 ```python
 from pathlib import Path
 
-from mywhoosh_api_client import (
-    AuthenticationError,
-    Client,
-    DeviceTrustError,
-    FileSessionStore,
-    SessionBusyError,
-)
+from mywhoosh_api_client import Client, FileSessionStore
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
 with Client(session_store=store, device_name="my-app") as client:
-    try:
-        if not client.has_access_token():
-            client.login("rider@example.com", "password-from-the-caller")
-        try:
-            page = client.list_activities()
-        except AuthenticationError:
-            client.login("rider@example.com", "password-from-the-caller")
-            page = client.list_activities()
-    except SessionBusyError:
-        raise SystemExit(
-            "Close the official app, wait about a minute, then run this example again."
-        ) from None
-    except DeviceTrustError:
-        raise SystemExit(
-            "Approve the device from the MyWhoosh email, then run this example again."
-        ) from None
-    for activity in page.activities:
+    if not client.has_access_token():
+        client.login("rider@example.com", "password-from-the-caller")
+    for activity in client.iter_activities():
         print(activity.id, activity.title, activity.distance_km, activity.duration)
 ```
 
+A complete login recipe is in [Sessions and devices](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md).
+
 ## Methods
 
-| Method | Does | Changes account data | Details |
-| --- | --- | --- | --- |
-| `login` | Logs in and stores the token | Registers this device on the first login | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
-| `logout` | Clears the stored token and `whoosh_id` in the local session only | No | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
-| `has_access_token` | Reports whether a token is stored | No | [Sessions](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md) |
-| `list_activities` | Returns one page of activities | No | [Activities](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md) |
-| `iter_activities` | Yields every activity | No | [Activities](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md) |
-| `download_fit` | Returns the original FIT bytes | No | [Activities](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md) |
-| `get_profile` | Returns the account profile | No | [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md) |
-| `update_profile` | Writes FTP, weight or height | Yes | [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md) |
+| Method | Does | Changes account data |
+| --- | --- | --- |
+| `login` | Logs in and stores the token | Registers this device on the first login |
+| `logout` | Clears the stored token and `whoosh_id` in the local session only | No |
+| `has_access_token` | Reports whether a token is stored | No |
+| `list_activities` | Returns one page of activities | No |
+| `iter_activities` | Yields every activity | No |
+| `download_fit` | Returns the original FIT bytes | No |
+| `get_profile` | Returns the account profile | No |
+| `update_profile` | Writes FTP, weight or height | Yes |
 
 ## Reference
 
 - [Sessions and devices](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md)
+- [Configuration](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/configuration.md)
 - [Activities and FIT](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md)
 - [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
-- [Live verification](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/live-verification.md)
 - [Security](https://github.com/abordage/mywhoosh-api-client/blob/main/SECURITY.md)
 - [Contributing](https://github.com/abordage/mywhoosh-api-client/blob/main/CONTRIBUTING.md)
 - [Changelog](https://github.com/abordage/mywhoosh-api-client/blob/main/CHANGELOG.md)
