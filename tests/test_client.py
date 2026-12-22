@@ -539,6 +539,24 @@ def test_other_http_error_is_wrapped() -> None:
     _assert_detached(caught.value)
 
 
+def test_transport_failure_logs_class_name_without_exception_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    detail = "signed-url-detail"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(detail)
+
+    with (
+        _client(handler) as client,
+        caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
+        pytest.raises(TransportError, match="connection failed"),
+    ):
+        client._request("POST", "/write")
+    assert "ConnectError" in caplog.text
+    assert detail not in caplog.text
+
+
 def test_logs_omit_secrets(caplog: pytest.LogCaptureFixture) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200)

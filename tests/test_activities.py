@@ -314,6 +314,7 @@ def test_naive_datetime_raises_response_error_without_values() -> None:
     assert "2026-12-22T10:00:00" not in text
     assert ACTIVITY_ID not in text
     assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
     client.close()
     http_client.close()
 

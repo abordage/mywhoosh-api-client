@@ -204,12 +204,15 @@ class Client:
             raise AuthenticationError("login failed")
         if not _has_access_token(payload) and _device_trust_required(payload):
             raise DeviceTrustError(_DEVICE_TRUST_MESSAGE)
+        incomplete = "login response is incomplete"
         try:
             parsed = _LoginResponse.model_validate(payload)
         except ValidationError as exc:
-            raise ResponseError(_incomplete_message("login", exc)) from None
-        self._session_store.save(Session(device_id=device_id, access_token=parsed.access_token))
-        return LoginResult(whoosh_id=parsed.whoosh_id)
+            incomplete = _incomplete_message("login", exc)
+        else:
+            self._session_store.save(Session(device_id=device_id, access_token=parsed.access_token))
+            return LoginResult(whoosh_id=parsed.whoosh_id)
+        raise ResponseError(incomplete)
 
     def _list_activities(self, page: int, limit: int) -> ActivityPage:
         body = {"page": page, "limit": limit, "sortDate": "DESC"}
@@ -445,10 +448,15 @@ def _parse_activities(content: bytes) -> ActivityPage:
             raise ResponseError(
                 f"activities response is incomplete: data.results.{index}:dict_type"
             )
+        incomplete = "activities response is incomplete"
         try:
-            activities.append(Activity.model_validate(item))
+            activity = Activity.model_validate(item)
         except ValidationError as exc:
-            raise ResponseError(_incomplete_record_message(index, exc)) from None
+            incomplete = _incomplete_record_message(index, exc)
+        else:
+            activities.append(activity)
+            continue
+        raise ResponseError(incomplete)
     return ActivityPage(
         activities=tuple(activities),
         current_page=_optional_page_int(data, "currentPage"),

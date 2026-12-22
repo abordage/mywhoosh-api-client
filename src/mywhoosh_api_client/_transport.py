@@ -37,12 +37,6 @@ def validate_user_agent_prefix(prefix: str) -> None:
         raise ValueError(_PREFIX_ERROR)
 
 
-class _RetryLimitError(Exception):
-    def __init__(self, retry_after: float | None) -> None:
-        super().__init__("retry wait exceeds limit")
-        self.retry_after = retry_after
-
-
 def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
@@ -100,15 +94,6 @@ def _parse_retry_after(value: str | None) -> float | None:
     return max((when - _now()).total_seconds(), 0.0)
 
 
-def _pause(attempt: int, retry_after: float | None, waited: float) -> float:
-    delay = retry_after if retry_after is not None else _backoff(attempt)
-    if delay > MAX_RETRY_WAIT_SECONDS or waited + delay > MAX_RETRY_WAIT_SECONDS:
-        raise _RetryLimitError(retry_after if retry_after is not None else delay)
-    if delay > 0:
-        _sleep(delay)
-    return waited + delay
-
-
 def send(
     http: httpx.Client,
     *,
@@ -132,8 +117,10 @@ def send(
     waited = 0.0
     for attempt in range(1, MAX_ATTEMPTS + 1):
         logger.debug("request %s %s attempt %s", method, path, attempt)
-        transport_failure = "request failed"
-        should_retry = False
+        response: httpx.Response | None = None
+        failure = "request failed"
+        retry_after: float | None = None
+        retryable = False
         try:
             response = http.request(
                 method,
@@ -144,71 +131,48 @@ def send(
                 timeout=timeout,
                 follow_redirects=False,
             )
-        except httpx.TimeoutException:
-            if retry_unavailable and attempt < MAX_ATTEMPTS:
-                should_retry = True
-            else:
-                transport_failure = "request timed out"
-        except httpx.TransportError:
-            if retry_unavailable and attempt < MAX_ATTEMPTS:
-                should_retry = True
-            else:
-                transport_failure = "connection failed"
-        except httpx.HTTPError:
-            transport_failure = "request failed"
+        except httpx.TimeoutException as exc:
+            logger.debug("request failed: %s", type(exc).__name__)
+            failure = "request timed out"
+            retryable = retry_unavailable
+        except httpx.TransportError as exc:
+            logger.debug("request failed: %s", type(exc).__name__)
+            failure = "connection failed"
+            retryable = retry_unavailable
+        except httpx.HTTPError as exc:
+            logger.debug("request failed: %s", type(exc).__name__)
         else:
             logger.debug("response %s %s status %s", method, path, response.status_code)
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-            if response.status_code == 429 and attempt < MAX_ATTEMPTS:
-                retry_after_limit: float | None = None
-                retry_exceeded = False
-                try:
-                    waited = _pause(attempt, retry_after, waited)
-                except _RetryLimitError as exc:
-                    retry_exceeded = True
-                    retry_after_limit = exc.retry_after
-                if retry_exceeded:
+            retryable = response.status_code == 429 or (
+                response.status_code == 503 and retry_unavailable
+            )
+            if not (retryable and attempt < MAX_ATTEMPTS):
+                if response.status_code == 429:
                     raise RateLimitError(
-                        "retry wait exceeds limit",
+                        "rate limited",
                         status_code=429,
-                        retry_after=retry_after_limit,
+                        retry_after=retry_after,
                     )
-                continue
-            if response.status_code == 503 and retry_unavailable and attempt < MAX_ATTEMPTS:
-                retry_after_limit = None
-                retry_exceeded = False
-                try:
-                    waited = _pause(attempt, retry_after, waited)
-                except _RetryLimitError as exc:
-                    retry_exceeded = True
-                    retry_after_limit = exc.retry_after
-                if retry_exceeded:
-                    raise RateLimitError(
-                        "retry wait exceeds limit",
-                        status_code=503,
-                        retry_after=retry_after_limit,
+                if response.status_code >= 300:
+                    raise APIError(
+                        f"request failed with status {response.status_code}",
+                        status_code=response.status_code,
                     )
-                continue
-            if response.status_code == 429:
+                return response
+        if retryable and attempt < MAX_ATTEMPTS:
+            delay = retry_after if retry_after is not None else _backoff(attempt)
+            if waited + delay > MAX_RETRY_WAIT_SECONDS:
+                if response is None:
+                    raise TransportError("retry wait exceeds limit")
                 raise RateLimitError(
-                    "rate limited",
-                    status_code=429,
-                    retry_after=retry_after,
-                )
-            if response.status_code >= 300:
-                raise APIError(
-                    f"request failed with status {response.status_code}",
+                    "retry wait exceeds limit",
                     status_code=response.status_code,
+                    retry_after=delay,
                 )
-            return response
-        if should_retry:
-            retry_exceeded = False
-            try:
-                waited = _pause(attempt, None, waited)
-            except _RetryLimitError:
-                retry_exceeded = True
-            if retry_exceeded:
-                raise TransportError("retry wait exceeds limit")
+            if delay > 0:
+                _sleep(delay)
+            waited += delay
             continue
-        raise TransportError(transport_failure)
+        raise TransportError(failure)
     raise TransportError("request failed")

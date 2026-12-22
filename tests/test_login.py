@@ -281,13 +281,18 @@ def test_401_with_reauth_logs_in_once_more() -> None:
 
 def test_incomplete_login_response_raises_response_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"Success": True})
+        return httpx.Response(
+            200,
+            json={"Success": True, "AccessToken": ACCESS, "WhooshId": 1},
+        )
 
     client, http_client = _login_client(handler)
     with pytest.raises(ResponseError, match="incomplete") as caught:
         client.login(USERNAME, CALLER_VALUE)
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
     assert caught.value.__cause__ is None
-    assert caught.value.__suppress_context__ is True
+    assert caught.value.__context__ is None
+    assert ACCESS not in text
     client.close()
     http_client.close()
 
