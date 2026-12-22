@@ -105,6 +105,12 @@ def _login_body() -> dict[str, object]:
     }
 
 
+def _assert_no_secrets(caught: pytest.ExceptionInfo[BaseException]) -> None:
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    for secret in (FIRST_NAME, LAST_NAME, "72.5", WHOOSH_ID, ACCESS, CALLER_VALUE):
+        assert secret not in text
+
+
 def test_get_profile_reads_confirmed_fields() -> None:
     seen: dict[str, object] = {}
 
@@ -399,14 +405,40 @@ def test_second_401_after_reauth_raises_authentication_error() -> None:
     http_client.close()
 
 
-def test_http_426_without_reauth_keeps_api_error() -> None:
+def test_http_426_without_reauth_raises_authentication_error() -> None:
+    calls = {"profile": 0}
+
     def handler(_request: httpx.Request) -> httpx.Response:
+        calls["profile"] += 1
         return httpx.Response(426)
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(APIError, match="426") as caught:
+    with pytest.raises(AuthenticationError, match="token was rejected") as caught:
         client.get_profile()
-    assert caught.value.status_code == 426
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 426
+    assert calls == {"profile": 1}
+    _assert_no_secrets(caught)
+    client.close()
+    http_client.close()
+
+
+def test_http_426_without_saved_credentials_raises_authentication_error() -> None:
+    calls = {"login": 0, "profile": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["profile"] += 1
+        return httpx.Response(426)
+
+    client, http_client, _store = _client(handler, reauth_on_401=True)
+    with pytest.raises(AuthenticationError, match="token was rejected") as caught:
+        client.get_profile()
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 426
+    assert calls == {"login": 0, "profile": 1}
     client.close()
     http_client.close()
 
@@ -450,6 +482,7 @@ def test_second_426_after_reauth_keeps_api_error() -> None:
         client.get_profile()
     assert caught.value.status_code == 426
     assert calls == {"login": 2, "profile": 2}
+    _assert_no_secrets(caught)
     client.close()
     http_client.close()
 
@@ -532,6 +565,19 @@ def test_missing_birth_date_part_is_none() -> None:
 
     client, http_client, _store = _client(handler)
     assert client.get_profile().birth_date is None
+    client.close()
+    http_client.close()
+
+
+def test_http_401_without_reauth_keeps_cause_status() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected") as caught:
+        client.get_profile()
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 401
     client.close()
     http_client.close()
 

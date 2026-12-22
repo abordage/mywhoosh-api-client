@@ -54,6 +54,12 @@ class ResponseError(MyWhooshError):
 class TokenRejectedError(Exception):
     """Internal signal that the stored token was rejected."""
 
-    def __init__(self, error: MyWhooshError) -> None:
+    def __init__(
+        self,
+        error: MyWhooshError,
+        *,
+        retry_error: MyWhooshError | None = None,
+    ) -> None:
         super().__init__()
         self.error = error
+        self.retry_error = error if retry_error is None else retry_error
