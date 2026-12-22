@@ -1,8 +1,9 @@
 # mywhoosh-api-client
 
 [![CI](https://github.com/abordage/mywhoosh-api-client/actions/workflows/ci.yml/badge.svg)](https://github.com/abordage/mywhoosh-api-client/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/mywhoosh-api-client)](https://pypi.org/project/mywhoosh-api-client/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
-[![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](LICENSE)
+[![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
 Unofficial Python client for a MyWhoosh account.
 
@@ -15,7 +16,7 @@ you choose to run a command.
 
 ## Status
 
-This revision can log in, log out and list activities. Other account methods
+This package can log in, log out and list activities. Other account methods
 are not implemented yet. A live login succeeded after the device was approved
 by email. A live list read returned activity identifiers, titles, types and
 start times.
@@ -27,10 +28,8 @@ start times.
 
 ## Installation
 
-The package is not on PyPI yet. From a checkout:
-
 ```bash
-uv sync --locked
+pip install mywhoosh-api-client
 ```
 
 ## Usage
@@ -63,6 +62,7 @@ from mywhoosh_api_client import (
     Client,
     DeviceTrustError,
     FileSessionStore,
+    SessionBusyError,
 )
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
@@ -72,9 +72,15 @@ with Client(session_store=store, device_name="my-app") as client:
             client.login("rider@example.com", "password-from-the-caller")
         try:
             page = client.list_activities()
+        except SessionBusyError:
+            raise
         except AuthenticationError:
             client.login("rider@example.com", "password-from-the-caller")
             page = client.list_activities()
+    except SessionBusyError:
+        raise SystemExit(
+            "Close the official app, wait about a minute, then run this example again."
+        ) from None
     except DeviceTrustError:
         raise SystemExit(
             "Approve the device from the MyWhoosh email, then run this example again."
@@ -125,8 +131,9 @@ file is protected by the permissions of the user profile.
 the session store and is not a field of that result. A response that is not JSON,
 is not an object, or does not match the login model raises `ResponseError`.
 `DeviceTrustError` means the device must be approved by email. It is a subclass
-of `AuthenticationError`. Any other explicit login refusal or a rejected token
-raises `AuthenticationError`.
+of `AuthenticationError`. `SessionBusyError` means the account already has an
+open session. It is a subclass of `AuthenticationError`. Any other explicit
+login refusal or a rejected token raises `AuthenticationError`.
 
 `logout` clears the stored token and keeps the device id. The token is removed
 only from the local session store. A server logout path is not called until a
@@ -134,17 +141,19 @@ live check finds one.
 
 Do not commit the session file. Passwords, tokens and device ids are not written
 to logs or to `repr`. On HTTP 401 the client does not log in again unless
-`reauth_on_401=True`. The default is off: an automatic login may sign the
-official app out, and that behaviour is not verified.
+`reauth_on_401=True`. The default is off. With the official app open, a
+re-login is refused.
 
 ## Sessions and the official app
 
-MyWhoosh may refuse a login while another session is open; the client then
-raises `SessionBusyError`. How many sessions an account allows is not verified.
-Opening the official app to the main menu did not revoke a stored token.
-A login while the official app is open may be refused, or it may sign the app
-out. That behaviour is not verified yet. Close the app before logging in with
-this client.
+On 2026-12-22 a login was refused while the official app was open in the menu.
+The client raised `SessionBusyError`, and the app stayed in the menu. A stored
+token still worked after the app was opened. Log in once with the official app
+closed and keep the session. In one check, a login succeeded about a minute
+after the app was closed. The exact wait was not measured, and one check is
+not a guarantee. How many sessions an account allows is not verified. A login
+during a ride or from another device is not verified. Close the app before
+logging in with this client.
 
 ## Development
 
@@ -156,12 +165,12 @@ uv run mypy
 uv run pytest --cov
 ```
 
-Security reports: [SECURITY.md](SECURITY.md).
-Release notes: [CHANGELOG.md](CHANGELOG.md).
+Security reports: [SECURITY.md](https://github.com/abordage/mywhoosh-api-client/blob/main/SECURITY.md).
+Release notes: [CHANGELOG.md](https://github.com/abordage/mywhoosh-api-client/blob/main/CHANGELOG.md).
 
 ## Contributing
 
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Please see [CONTRIBUTING](https://github.com/abordage/mywhoosh-api-client/blob/main/CONTRIBUTING.md) for details.
 
 ## Credits
 
@@ -170,4 +179,4 @@ Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
 
 ## License
 
-The MIT License (MIT). Please see [License File](LICENSE) for more information.
+The MIT License (MIT). Please see [License File](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE) for more information.

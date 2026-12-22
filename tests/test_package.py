@@ -60,7 +60,7 @@ def test_public_classes_and_methods_have_docstrings() -> None:
 def test_errors_share_one_base() -> None:
     assert issubclass(AuthenticationError, MyWhooshError)
     assert issubclass(DeviceTrustError, AuthenticationError)
-    assert issubclass(SessionBusyError, MyWhooshError)
+    assert issubclass(SessionBusyError, AuthenticationError)
     assert issubclass(SessionStoreError, MyWhooshError)
     assert issubclass(APIError, MyWhooshError)
     assert issubclass(RateLimitError, APIError)

@@ -14,6 +14,7 @@ from mywhoosh_api_client import (
     Client,
     ResponseError,
     Session,
+    SessionBusyError,
     TransportError,
 )
 from mywhoosh_api_client._client import ACTIVITIES_PATH, LOGIN_PATH
@@ -482,6 +483,28 @@ def test_http_401_then_body_401_reauths_only_once() -> None:
     with pytest.raises(AuthenticationError, match="token was rejected"):
         client.list_activities()
     assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_reauth_busy_login_raises_session_busy_error() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            if calls["login"] == 1:
+                return httpx.Response(200, json=_login_body())
+            return httpx.Response(200, json={"Success": False, "LoginType": 4})
+        calls["list"] += 1
+        return httpx.Response(401)
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(SessionBusyError, match="open session"):
+        client.list_activities()
+    assert calls == {"login": 2, "list": 1}
     client.close()
     http_client.close()
 
