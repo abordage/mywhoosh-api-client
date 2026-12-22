@@ -9,8 +9,9 @@ import httpx
 import pytest
 
 from mywhoosh_api_client import APIError, Client, RateLimitError, TransportError
+from mywhoosh_api_client._transport import _relative_url
 
-BASE_URL = "https://example.test"
+BASE_URL = "https://services.mywhoosh.com"
 
 
 @contextmanager
@@ -18,7 +19,7 @@ def _client(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> Iterator[Client]:
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
-    client = Client(base_url=BASE_URL, http_client=http_client)
+    client = Client(http_client=http_client)
     try:
         yield client
     finally:
@@ -40,7 +41,7 @@ def test_success_sets_user_agent() -> None:
     assert response.content == b"ok"
     assert seen["user_agent"].startswith("mywhoosh-api-client/")
     assert "(+https://github.com/abordage/mywhoosh-api-client)" in seen["user_agent"]
-    assert seen["url"] == "https://example.test/ping"
+    assert seen["url"] == "https://services.mywhoosh.com/ping"
 
 
 @pytest.mark.parametrize(
@@ -62,7 +63,6 @@ def test_user_agent_prefix_is_prepended(prefix: str, expected_start: str) -> Non
 
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
     client = Client(
-        base_url=BASE_URL,
         http_client=http_client,
         user_agent_prefix=prefix,
     )
@@ -92,7 +92,7 @@ def test_user_agent_prefix_is_prepended(prefix: str, expected_start: str) -> Non
 )
 def test_user_agent_prefix_must_match_the_documented_format(prefix: str) -> None:
     with pytest.raises(ValueError, match="user_agent_prefix must look like"):
-        Client(base_url=BASE_URL, user_agent_prefix=prefix)
+        Client(user_agent_prefix=prefix)
 
 
 def test_injected_http_client_user_agent_is_replaced() -> None:
@@ -107,7 +107,7 @@ def test_injected_http_client_user_agent_is_replaced() -> None:
         base_url=BASE_URL,
         headers={"User-Agent": "injected-client/1.0"},
     )
-    client = Client(base_url=BASE_URL, http_client=http_client)
+    client = Client(http_client=http_client)
     client._request("GET", "/ping")
     assert seen["user_agent"].startswith("mywhoosh-api-client/")
     assert "injected-client/1.0" not in seen["user_agent"]
@@ -115,21 +115,15 @@ def test_injected_http_client_user_agent_is_replaced() -> None:
     http_client.close()
 
 
-def test_default_base_url_is_the_public_api() -> None:
-    client = Client()
-    assert client._base_url == "https://services.mywhoosh.com"
-    client.close()
-
-
-def test_base_url_is_keyword_only() -> None:
+def test_client_does_not_accept_base_url() -> None:
     with pytest.raises(TypeError):
-        Client(BASE_URL)  # type: ignore[call-arg]
+        Client(base_url=BASE_URL)  # type: ignore[call-arg]
 
 
-def test_repr_shows_base_url_only() -> None:
+def test_repr_omits_session_details() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    client = Client(base_url=BASE_URL, http_client=http_client)
-    assert repr(client) == f"Client({BASE_URL!r})"
+    client = Client(http_client=http_client)
+    assert repr(client) == "Client()"
     client.close()
     http_client.close()
 
@@ -143,7 +137,7 @@ def test_close_is_idempotent_and_blocks_later_requests() -> None:
 
 
 def test_owned_http_client_closes_with_context_manager() -> None:
-    with Client(base_url=BASE_URL) as client:
+    with Client() as client:
         pass
     with pytest.raises(TransportError, match="closed"):
         client._request("GET", "/ping")
@@ -151,7 +145,7 @@ def test_owned_http_client_closes_with_context_manager() -> None:
 
 def test_injected_http_client_stays_open() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    with Client(base_url=BASE_URL, http_client=http_client) as client:
+    with Client(http_client=http_client) as client:
         client._request("GET", "/ping")
     assert not http_client.is_closed
     http_client.close()
@@ -159,7 +153,7 @@ def test_injected_http_client_stays_open() -> None:
 
 def test_float_timeout_is_accepted() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
-    client = Client(base_url=BASE_URL, http_client=http_client, timeout=5.0)
+    client = Client(http_client=http_client, timeout=5.0)
     assert client._request("GET", "/ping").status_code == 200
     client.close()
     http_client.close()
@@ -175,6 +169,13 @@ def test_absolute_url_is_rejected(url: str) -> None:
         pytest.raises(ValueError, match="relative"),
     ):
         client._request("GET", url)
+
+
+def test_foreign_host_is_rejected() -> None:
+    with pytest.raises(ValueError, match="client host"):
+        _relative_url("https://evil.example.net", "/ping")
+    with pytest.raises(ValueError, match="client host"):
+        _relative_url("http://services.mywhoosh.com", "/ping")
 
 
 def test_parallel_requests_do_not_overlap() -> None:
@@ -556,7 +557,7 @@ def test_injected_client_does_not_follow_redirects(status_code: int) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(str(request.url))
-        if request.url.host == "example.test":
+        if request.url.host == "services.mywhoosh.com":
             return httpx.Response(
                 status_code,
                 headers={"Location": "https://other.example.com/steal"},
@@ -568,7 +569,7 @@ def test_injected_client_does_not_follow_redirects(status_code: int) -> None:
         base_url=BASE_URL,
         follow_redirects=True,
     )
-    client = Client(base_url=BASE_URL, http_client=http_client)
+    client = Client(http_client=http_client)
     try:
         with pytest.raises(APIError) as caught:
             client._request(
@@ -577,7 +578,7 @@ def test_injected_client_does_not_follow_redirects(status_code: int) -> None:
                 json={"password": "secret-password"},
             )
         assert caught.value.status_code == status_code
-        assert seen == ["https://example.test/login"]
+        assert seen == ["https://services.mywhoosh.com/login"]
     finally:
         client.close()
         http_client.close()

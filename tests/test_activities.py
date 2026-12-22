@@ -1,0 +1,521 @@
+import json
+import traceback
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from mywhoosh_api_client import (
+    Activity,
+    ActivityPage,
+    APIError,
+    AuthenticationError,
+    Client,
+    ResponseError,
+    Session,
+    TransportError,
+)
+from mywhoosh_api_client._client import ACTIVITIES_PATH, LOGIN_PATH
+from mywhoosh_api_client._session import MemorySessionStore
+
+USERNAME = "rider@example.test"
+CALLER_VALUE = "secret-password"
+ACCESS = "secret-token"
+DEVICE_ID = "00000000-0000-0000-0000-0000000000aa"
+ACTIVITY_ID = "00000000-0000-0000-0000-000000000001"
+TITLE = "Morning ride"
+ROUTE = "Secret route"
+STARTED = "2026-12-22T10:00:00Z"
+CREATED = "2026-12-22T10:05:00+00:00"
+
+
+def _client(
+    handler: Callable[[httpx.Request], httpx.Response],
+    *,
+    reauth_on_401: bool = False,
+    token: str | None = ACCESS,
+) -> tuple[Client, httpx.Client, MemorySessionStore]:
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=token))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(
+        http_client=http_client,
+        session_store=store,
+        reauth_on_401=reauth_on_401,
+    )
+    return client, http_client, store
+
+
+def _record(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "id": ACTIVITY_ID,
+        "title": TITLE,
+        "type": "ride",
+        "sportType": "cycling",
+        "routeName": ROUTE,
+        "startDatetime": STARTED,
+        "createdAt": CREATED,
+        "distance": 12.5,
+        "activityFileId": "file-secret",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _page(
+    records: list[object] | None = None,
+    *,
+    error: bool = False,
+    code: int = 200,
+    message: str = "secret-status-message",
+    data: dict[str, object] | None = None,
+) -> dict[str, object]:
+    if data is None:
+        data = {
+            "results": [_record()] if records is None else records,
+            "currentPage": 1,
+            "totalPages": 1,
+            "totalCount": 1,
+        }
+    return {
+        "error": error,
+        "code": code,
+        "message": message,
+        "display": False,
+        "data": data,
+    }
+
+
+def _login_body() -> dict[str, object]:
+    return {
+        "Success": True,
+        "AccessToken": ACCESS,
+        "WhooshId": "00000000-0000-0000-0000-000000000001",
+    }
+
+
+def test_list_activities_reads_one_page_newest_first() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["host"] = request.url.host
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers.get("Authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_page())
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities()
+    assert isinstance(page, ActivityPage)
+    assert page.current_page == 1
+    assert page.total_pages == 1
+    assert page.total_count == 1
+    assert len(page.activities) == 1
+    activity = page.activities[0]
+    assert isinstance(activity, Activity)
+    assert activity.id == ACTIVITY_ID
+    assert activity.title == TITLE
+    assert activity.type == "ride"
+    assert activity.sport_type == "cycling"
+    assert activity.route_name == ROUTE
+    assert activity.started_at == datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
+    assert activity.created_at == datetime(2026, 12, 22, 10, 5, tzinfo=UTC)
+    assert not hasattr(activity, "distance")
+    assert not hasattr(activity, "activityFileId")
+    assert seen["host"] == "service14.mywhoosh.com"
+    assert seen["path"] == ACTIVITIES_PATH
+    assert seen["authorization"] == f"Bearer {ACCESS}"
+    assert seen["body"] == {"page": 1, "limit": 20, "sortDate": "DESC"}
+    assert TITLE not in repr(activity)
+    assert ACTIVITY_ID not in repr(activity)
+    assert ROUTE not in repr(activity)
+    assert STARTED not in repr(activity)
+    assert repr(activity) == "Activity()"
+    client.close()
+    http_client.close()
+
+
+def test_list_activities_accepts_page_and_limit() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_page([]))
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities(page=2, limit=5)
+    assert page.activities == ()
+    assert seen["body"] == {"page": 2, "limit": 5, "sortDate": "DESC"}
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"page": True}, "page"),
+        ({"limit": True}, "limit"),
+        ({"page": 0}, "page"),
+        ({"limit": 0}, "limit"),
+        ({"page": -1}, "page"),
+        ({"limit": 1.5}, "limit"),
+    ],
+)
+def test_list_activities_rejects_invalid_page_and_limit(
+    kwargs: dict[str, object],
+    match: str,
+) -> None:
+    client, http_client, _store = _client(lambda _request: httpx.Response(500))
+    with pytest.raises(ValueError, match=match):
+        client.list_activities(**kwargs)  # type: ignore[arg-type]
+    client.close()
+    http_client.close()
+
+
+def test_list_activities_requires_keyword_arguments() -> None:
+    client, http_client, _store = _client(lambda _request: httpx.Response(500))
+    with pytest.raises(TypeError):
+        client.list_activities(1, 20)  # type: ignore[call-arg]
+    client.close()
+    http_client.close()
+
+
+def test_missing_token_does_not_send_a_request() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(200, json=_page())
+
+    client, http_client, _store = _client(handler, token=None)
+    with pytest.raises(AuthenticationError, match="token is missing"):
+        client.list_activities()
+    assert calls["count"] == 0
+    client.close()
+    http_client.close()
+
+
+def test_has_access_token_reports_store_without_returning_the_token() -> None:
+    client, http_client, store = _client(lambda _request: httpx.Response(500), token=None)
+    assert client.has_access_token() is False
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS))
+    assert client.has_access_token() is True
+    assert ACCESS not in repr(client)
+    client.logout()
+    assert client.has_access_token() is False
+    client.close()
+    http_client.close()
+
+
+def test_empty_results_are_a_successful_page() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page(
+                data={"results": [], "currentPage": 2, "totalPages": 2, "totalCount": 10},
+            ),
+        )
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities(page=2)
+    assert page.activities == ()
+    assert page.current_page == 2
+    client.close()
+    http_client.close()
+
+
+def test_missing_page_counters_stay_none() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page(data={"results": [_record()]}))
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities()
+    assert page.current_page is None
+    assert page.total_pages is None
+    assert page.total_count is None
+    client.close()
+    http_client.close()
+
+
+def test_optional_fields_may_be_absent() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([{"id": ACTIVITY_ID}]))
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.id == ACTIVITY_ID
+    assert activity.title is None
+    assert activity.started_at is None
+    client.close()
+    http_client.close()
+
+
+def test_error_flag_raises_response_error_without_server_message() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page(error=True, code=500))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="code 500") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert "secret-status-message" not in text
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+def test_missing_results_raises_response_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page(data={"currentPage": 1}))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match=r"data\.results"):
+        client.list_activities()
+    client.close()
+    http_client.close()
+
+
+def test_non_json_activities_response_raises_response_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"not-json-secret")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="not JSON") as caught:
+        client.list_activities()
+    assert "not-json-secret" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    client.close()
+    http_client.close()
+
+
+def test_naive_datetime_raises_response_error_without_values() -> None:
+    hidden_title = "hidden-naive-title"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(title=hidden_title, startDatetime="2026-12-22T10:00:00")]),
+        )
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert hidden_title not in text
+    assert "2026-12-22T10:00:00" not in text
+    assert ACTIVITY_ID not in text
+    assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
+def test_one_invalid_record_fails_the_whole_page() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(), {"title": TITLE}]),
+        )
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+def test_http_401_without_reauth_does_not_log_in_again() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["list"] += 1
+        return httpx.Response(401)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_activities()
+    assert calls == {"login": 0, "list": 1}
+    client.close()
+    http_client.close()
+
+
+def test_body_401_is_treated_as_rejected_token() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page(code=401, error=True))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_activities()
+    client.close()
+    http_client.close()
+
+
+def test_body_401_with_reauth_logs_in_once_more() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["list"] += 1
+        if calls["list"] == 1:
+            return httpx.Response(200, json=_page(code=401))
+        return httpx.Response(200, json=_page())
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    page = client.list_activities()
+    assert len(page.activities) == 1
+    assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_list_retries_503_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    calls = {"count": 0}
+    monkeypatch.setattr("mywhoosh_api_client._transport._sleep", sleeps.append)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=_page())
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities()
+    assert len(page.activities) == 1
+    assert calls["count"] == 2
+    assert sleeps == [0.5]
+    client.close()
+    http_client.close()
+
+
+def test_list_retries_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = {"count": 0}
+    monkeypatch.setattr("mywhoosh_api_client._transport._sleep", lambda _seconds: None)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise httpx.ConnectError("down")
+        return httpx.Response(200, json=_page())
+
+    client, http_client, _store = _client(handler)
+    page = client.list_activities()
+    assert len(page.activities) == 1
+    assert calls["count"] == 2
+    client.close()
+    http_client.close()
+
+
+def test_login_still_does_not_retry_503() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(503)
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(http_client=http_client)
+    with pytest.raises(APIError, match="503"):
+        client.login(USERNAME, CALLER_VALUE)
+    assert calls["count"] == 1
+    client.close()
+    http_client.close()
+
+
+def test_closed_client_rejects_list_and_token_check() -> None:
+    client, http_client, _store = _client(lambda _request: httpx.Response(200, json=_page()))
+    client.close()
+    with pytest.raises(TransportError, match="closed"):
+        client.list_activities()
+    with pytest.raises(TransportError, match="closed"):
+        client.has_access_token()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        ["nope"],
+        {"error": False, "code": 500, "data": {"results": []}},
+        {"error": True, "data": {"results": []}},
+        {"error": False, "code": 200, "data": []},
+        {"error": False, "code": 200, "data": {"results": ["nope"]}},
+        {"error": False, "code": 200, "data": {"results": [], "currentPage": True}},
+    ],
+)
+def test_malformed_activities_payload_raises_response_error(payload: object) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError):
+        client.list_activities()
+    client.close()
+    http_client.close()
+
+
+def test_http_401_then_body_401_reauths_only_once() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["list"] += 1
+        if calls["list"] == 1:
+            return httpx.Response(401)
+        return httpx.Response(200, json=_page(code=401))
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_activities()
+    assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_body_401_after_reauth_still_rejects_the_token() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["list"] += 1
+        return httpx.Response(200, json=_page(code=401))
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_activities()
+    assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_login_uses_the_login_host() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["host"] = request.url.host
+        return httpx.Response(200, json=_login_body())
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(http_client=http_client)
+    client.login(USERNAME, CALLER_VALUE)
+    assert seen["host"] == "services.mywhoosh.com"
+    client.close()
+    http_client.close()

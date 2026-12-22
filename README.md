@@ -15,8 +15,10 @@ you choose to run a command.
 
 ## Status
 
-This revision can log in and log out. Account methods are not implemented yet.
-A live login succeeded after the device was approved by email.
+This revision can log in, log out and list activities. Other account methods
+are not implemented yet. A live login succeeded after the device was approved
+by email. A live list read returned activity identifiers, titles, types and
+start times.
 
 ## Requirements
 
@@ -56,18 +58,36 @@ applications would share one file, one device id and one token.
 ```python
 from pathlib import Path
 
-from mywhoosh_api_client import Client, DeviceTrustError, FileSessionStore
+from mywhoosh_api_client import (
+    AuthenticationError,
+    Client,
+    DeviceTrustError,
+    FileSessionStore,
+)
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
 with Client(session_store=store, device_name="my-app") as client:
     try:
-        result = client.login("rider@example.com", "password-from-the-caller")
+        if not client.has_access_token():
+            client.login("rider@example.com", "password-from-the-caller")
+        try:
+            page = client.list_activities()
+        except AuthenticationError:
+            client.login("rider@example.com", "password-from-the-caller")
+            page = client.list_activities()
     except DeviceTrustError:
         raise SystemExit(
             "Approve the device from the MyWhoosh email, then run this example again."
         ) from None
-    print(result.whoosh_id)
+    for activity in page.activities:
+        print(activity.id, activity.title)
 ```
+
+`has_access_token` reports whether a token is stored. It does not check expiry
+or revocation. `list_activities` returns one page, newest first. The server may
+return fewer records than `limit`. To read further pages, keep requesting while
+`current_page < total_pages`. If those counters are absent, stop on an empty
+page. Do not compare the number of records with `limit`.
 
 Call `client.logout()` only to remove the saved token.
 

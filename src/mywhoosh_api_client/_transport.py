@@ -20,6 +20,7 @@ MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT_SECONDS = 60.0
 BACKOFF_BASE_SECONDS = 0.5
 RETRY_ON_UNAVAILABLE = frozenset({"GET", "PUT", "DELETE"})
+ALLOWED_HOSTS = frozenset({"services.mywhoosh.com", "service14.mywhoosh.com"})
 _UA_PART = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
 _UA_COMMENT = r"[\x20-\x27\x2A-\x5B\x5D-\x7E]+"
 _PREFIX_RE = re.compile(rf"^{_UA_PART}/{_UA_PART}(?: \({_UA_COMMENT}\))?$")
@@ -72,6 +73,8 @@ def _relative_url(base_url: str, url: str) -> httpx.URL:
     if parsed.is_absolute_url or parsed.scheme or url.startswith("//"):
         raise ValueError("url must be a relative path")
     base = httpx.URL(base_url)
+    if base.scheme != "https" or base.host not in ALLOWED_HOSTS:
+        raise ValueError("url must stay on the client host")
     target = base.join(url)
     if target.host != base.host or target.scheme != base.scheme:
         raise ValueError("url must stay on the client host")
@@ -117,9 +120,11 @@ def send(
     json: object | None,
     timeout: httpx.Timeout | float,
     user_agent_prefix: str | None = None,
+    retry_read: bool = False,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
+    retry_unavailable = method in RETRY_ON_UNAVAILABLE or retry_read
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
     request_headers["User-Agent"] = _user_agent(user_agent_prefix)
@@ -138,7 +143,7 @@ def send(
                 follow_redirects=False,
             )
         except httpx.TimeoutException as exc:
-            if method not in RETRY_ON_UNAVAILABLE or attempt == MAX_ATTEMPTS:
+            if not retry_unavailable or attempt == MAX_ATTEMPTS:
                 raise TransportError("request timed out") from exc
             try:
                 waited = _pause(attempt, None, waited)
@@ -146,7 +151,7 @@ def send(
                 raise TransportError("retry wait exceeds limit") from exc
             continue
         except httpx.TransportError as exc:
-            if method not in RETRY_ON_UNAVAILABLE or attempt == MAX_ATTEMPTS:
+            if not retry_unavailable or attempt == MAX_ATTEMPTS:
                 raise TransportError("connection failed") from exc
             try:
                 waited = _pause(attempt, None, waited)
@@ -168,11 +173,7 @@ def send(
                     retry_after=exc.retry_after,
                 ) from None
             continue
-        if (
-            response.status_code == 503
-            and method in RETRY_ON_UNAVAILABLE
-            and attempt < MAX_ATTEMPTS
-        ):
+        if response.status_code == 503 and retry_unavailable and attempt < MAX_ATTEMPTS:
             try:
                 waited = _pause(attempt, retry_after, waited)
             except _RetryLimitError as exc:

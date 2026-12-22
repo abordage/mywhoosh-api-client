@@ -15,6 +15,8 @@ from mywhoosh_api_client import (
 
 PUBLIC = {
     "APIError",
+    "Activity",
+    "ActivityPage",
     "AuthenticationError",
     "Client",
     "DeviceTrustError",
