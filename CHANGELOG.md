@@ -5,6 +5,14 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.4.0 (2026-12-22)
+
+### Features
+
+- Read the account profile ([#28](https://github.com/abordage/mywhoosh-api-client/pull/28),
+  [`738f480`](https://github.com/abordage/mywhoosh-api-client/commit/738f48071b0a14f92d9af171440879ed4596c14e))
+
+
 ## v0.3.0 (2026-12-22)
 
 ### Features
