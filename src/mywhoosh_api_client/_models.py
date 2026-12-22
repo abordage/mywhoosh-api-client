@@ -1,6 +1,12 @@
 """Response models. Unknown fields do not fail validation."""
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+import math
+import re
+from datetime import timedelta
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+
+_DURATION = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)(?:\.(\d+))?$")
 
 
 class LoginResult(BaseModel):
@@ -22,7 +28,13 @@ class _LoginResponse(BaseModel):
 
 
 class Activity(BaseModel):
-    """One activity. The identifier, title, route and times are omitted from ``repr``."""
+    """One activity. Distance is kilometres. Duration is the server value.
+
+    The identifier, title, route, times, distance and duration are omitted
+    from ``repr``. Distance in kilometres was checked against the official
+    app on one activity on 2026-12-22. Duration is the value reported by
+    the server and may differ from the duration shown in the app.
+    """
 
     model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
 
@@ -33,6 +45,36 @@ class Activity(BaseModel):
     route_name: str | None = Field(default=None, alias="routeName", repr=False)
     started_at: AwareDatetime | None = Field(default=None, alias="startDatetime", repr=False)
     created_at: AwareDatetime | None = Field(default=None, alias="createdAt", repr=False)
+    distance_km: float | None = Field(default=None, alias="distance", repr=False)
+    duration: timedelta | None = Field(default=None, alias="rideDuration", repr=False)
+
+    @field_validator("distance_km", mode="before")
+    @classmethod
+    def _distance_km(cls, value: object) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValueError("invalid distance")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("invalid distance")
+        return number
+
+    @field_validator("duration", mode="before")
+    @classmethod
+    def _duration(cls, value: object) -> timedelta | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("invalid duration")
+        matched = _DURATION.fullmatch(value)
+        if matched is None:
+            raise ValueError("invalid duration")
+        hours, minutes, seconds, fraction = matched.groups()
+        total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
+        if fraction is None:
+            return timedelta(seconds=total)
+        return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
 
     def __repr__(self) -> str:
         return "Activity()"

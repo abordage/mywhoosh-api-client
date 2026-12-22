@@ -1,7 +1,7 @@
 import json
 import traceback
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -58,6 +58,7 @@ def _record(**overrides: object) -> dict[str, object]:
         "startDatetime": STARTED,
         "createdAt": CREATED,
         "distance": 12.5,
+        "rideDuration": "01:02:03.456",
         "activityFileId": "file-secret",
     }
     payload.update(overrides)
@@ -122,8 +123,11 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert activity.route_name == ROUTE
     assert activity.started_at == datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
     assert activity.created_at == datetime(2026, 12, 22, 10, 5, tzinfo=UTC)
+    assert activity.distance_km == 12.5
+    assert activity.duration == timedelta(hours=1, minutes=2, seconds=3, milliseconds=456)
     assert not hasattr(activity, "distance")
     assert not hasattr(activity, "activityFileId")
+    assert not hasattr(activity, "elevation")
     assert seen["host"] == "service14.mywhoosh.com"
     assert seen["path"] == ACTIVITIES_PATH
     assert seen["authorization"] == f"Bearer {ACCESS}"
@@ -248,6 +252,8 @@ def test_optional_fields_may_be_absent() -> None:
     assert activity.id == ACTIVITY_ID
     assert activity.title is None
     assert activity.started_at is None
+    assert activity.distance_km is None
+    assert activity.duration is None
     client.close()
     http_client.close()
 
@@ -308,6 +314,125 @@ def test_naive_datetime_raises_response_error_without_values() -> None:
     assert "2026-12-22T10:00:00" not in text
     assert ACTIVITY_ID not in text
     assert caught.value.__cause__ is None
+    client.close()
+    http_client.close()
+
+
+def test_null_distance_and_duration_become_none() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(distance=None, rideDuration=None)]),
+        )
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.distance_km is None
+    assert activity.duration is None
+    client.close()
+    http_client.close()
+
+
+def test_zero_distance_and_duration_are_kept() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(distance=0, rideDuration="00:00:00")]),
+        )
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.distance_km == 0.0
+    assert activity.duration == timedelta(0)
+    client.close()
+    http_client.close()
+
+
+def test_integer_distance_becomes_float() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(distance=12)]))
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.distance_km == 12.0
+    client.close()
+    http_client.close()
+
+
+def test_duration_without_fraction_is_accepted() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(rideDuration="01:02:03")]))
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.duration == timedelta(hours=1, minutes=2, seconds=3)
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "distance",
+    [True, "12.5", "hidden-distance"],
+)
+def test_invalid_distance_raises_response_error_without_values(distance: object) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(distance=distance)]))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert "12.5" not in text
+    assert "hidden-distance" not in text
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_distance_raises_response_error_without_values(token: str) -> None:
+    body = (
+        '{"error":false,"code":200,"data":{"results":[{"id":"'
+        + ACTIVITY_ID
+        + '","title":"'
+        + TITLE
+        + '","distance":'
+        + token
+        + "}]}}"
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert token not in text
+    assert TITLE not in text
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "duration",
+    [3600, "PT1H", "95", "1:75:00", "01:75:00", "not-a-duration"],
+)
+def test_invalid_duration_raises_response_error_without_values(duration: object) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(rideDuration=duration)]))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete") as caught:
+        client.list_activities()
+    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
+    assert "3600" not in text
+    assert "PT1H" not in text
+    assert "95" not in text
+    assert "1:75:00" not in text
+    assert "01:75:00" not in text
+    assert "not-a-duration" not in text
+    assert TITLE not in text
     client.close()
     http_client.close()
 

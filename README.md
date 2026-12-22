@@ -18,8 +18,10 @@ you choose to run a command.
 
 This package can log in, log out and list activities. Other account methods
 are not implemented yet. A live login succeeded after the device was approved
-by email. A live list read returned activity identifiers, titles, types and
-start times.
+by email. A live list read returned activity identifiers, titles, types,
+start times, distance and duration. Distance is kilometres, checked against
+the official app on one activity on 2026-12-22. Duration is the value
+reported by the server and may differ from the duration shown in the app.
 
 ## Requirements
 
@@ -72,8 +74,6 @@ with Client(session_store=store, device_name="my-app") as client:
             client.login("rider@example.com", "password-from-the-caller")
         try:
             page = client.list_activities()
-        except SessionBusyError:
-            raise
         except AuthenticationError:
             client.login("rider@example.com", "password-from-the-caller")
             page = client.list_activities()
@@ -86,7 +86,7 @@ with Client(session_store=store, device_name="my-app") as client:
             "Approve the device from the MyWhoosh email, then run this example again."
         ) from None
     for activity in page.activities:
-        print(activity.id, activity.title)
+        print(activity.id, activity.title, activity.distance_km, activity.duration)
 ```
 
 `has_access_token` reports whether a token is stored. It does not check expiry
@@ -94,6 +94,8 @@ or revocation. `list_activities` returns one page, newest first. The server may
 return fewer records than `limit`. To read further pages, keep requesting while
 `current_page < total_pages`. If those counters are absent, stop on an empty
 page. Do not compare the number of records with `limit`.
+`distance_km` is kilometres. `duration` is the value reported by the server
+and may differ from the duration shown in the official app.
 
 Call `client.logout()` only to remove the saved token.
 
