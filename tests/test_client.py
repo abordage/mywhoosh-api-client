@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from mywhoosh_api_client import APIError, Client, RateLimitError, TransportError
-from mywhoosh_api_client._transport import _relative_url
+from mywhoosh_api_client._client import Response
+from mywhoosh_api_client._transport import RetryPolicy, _relative_url
 
 BASE_URL = "https://services.mywhoosh.com"
 
@@ -26,6 +27,11 @@ def _client(
     finally:
         client.close()
         http_client.close()
+
+
+def _call(client: Client, method: str, url: str, **kwargs: object) -> Response:
+    retry = RetryPolicy.RATE_LIMIT_ONLY if method.upper() == "POST" else RetryPolicy.READ
+    return client._request(method, url, retry=retry, **kwargs)  # type: ignore[arg-type]
 
 
 def _assert_detached(exc: BaseException) -> None:
@@ -44,7 +50,7 @@ def test_success_sets_user_agent() -> None:
         return httpx.Response(200, content=b"ok")
 
     with _client(handler) as client:
-        response = client._request("GET", "/ping")
+        response = _call(client, "GET", "/ping")
     assert response.status_code == 200
     assert response.content == b"ok"
     assert seen["user_agent"].startswith("mywhoosh-api-client/")
@@ -74,7 +80,7 @@ def test_user_agent_prefix_is_prepended(prefix: str, expected_start: str) -> Non
         http_client=http_client,
         user_agent_prefix=prefix,
     )
-    client._request("GET", "/ping")
+    _call(client, "GET", "/ping")
     assert seen["user_agent"].startswith(expected_start)
     assert "(+https://github.com/abordage/mywhoosh-api-client)" in seen["user_agent"]
     client.close()
@@ -116,7 +122,7 @@ def test_injected_http_client_user_agent_is_replaced() -> None:
         headers={"User-Agent": "injected-client/1.0"},
     )
     client = Client(http_client=http_client)
-    client._request("GET", "/ping")
+    _call(client, "GET", "/ping")
     assert seen["user_agent"].startswith("mywhoosh-api-client/")
     assert "injected-client/1.0" not in seen["user_agent"]
     client.close()
@@ -141,20 +147,20 @@ def test_close_is_idempotent_and_blocks_later_requests() -> None:
         client.close()
         client.close()
         with pytest.raises(TransportError, match="closed"):
-            client._request("GET", "/ping")
+            _call(client, "GET", "/ping")
 
 
 def test_owned_http_client_closes_with_context_manager() -> None:
     with Client() as client:
         pass
     with pytest.raises(TransportError, match="closed"):
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
 
 
 def test_injected_http_client_stays_open() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
     with Client(http_client=http_client) as client:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert not http_client.is_closed
     http_client.close()
 
@@ -162,7 +168,7 @@ def test_injected_http_client_stays_open() -> None:
 def test_float_timeout_is_accepted() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(200)))
     client = Client(http_client=http_client, timeout=5.0)
-    assert client._request("GET", "/ping").status_code == 200
+    assert _call(client, "GET", "/ping").status_code == 200
     client.close()
     http_client.close()
 
@@ -176,7 +182,7 @@ def test_absolute_url_is_rejected(url: str) -> None:
         _client(lambda _request: httpx.Response(200)) as client,
         pytest.raises(ValueError, match="relative"),
     ):
-        client._request("GET", url)
+        _call(client, "GET", url)
 
 
 def test_foreign_host_is_rejected() -> None:
@@ -203,8 +209,16 @@ def test_parallel_requests_do_not_overlap() -> None:
 
     with _client(handler) as client:
         threads = [
-            threading.Thread(target=client._request, args=("GET", "/ping")),
-            threading.Thread(target=client._request, args=("GET", "/ping")),
+            threading.Thread(
+                target=client._request,
+                args=("GET", "/ping"),
+                kwargs={"retry": RetryPolicy.READ},
+            ),
+            threading.Thread(
+                target=client._request,
+                args=("GET", "/ping"),
+                kwargs={"retry": RetryPolicy.READ},
+            ),
         ]
         for thread in threads:
             thread.start()
@@ -225,7 +239,7 @@ def test_retry_after_digits_are_waited(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        response = client._request("POST", "/write")
+        response = _call(client, "POST", "/write")
     assert response.status_code == 200
     assert sleeps == [2.0]
 
@@ -243,7 +257,7 @@ def test_non_digit_retry_after_uses_backoff(monkeypatch: pytest.MonkeyPatch, hea
         return httpx.Response(200)
 
     with _client(handler) as client:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert sleeps == [0.5]
 
 
@@ -264,7 +278,7 @@ def test_future_http_date_is_waited(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert sleeps == [5.0]
 
 
@@ -285,7 +299,7 @@ def test_naive_http_date_is_treated_as_utc(monkeypatch: pytest.MonkeyPatch) -> N
         return httpx.Response(200)
 
     with _client(handler) as client:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert sleeps == [3.0]
 
 
@@ -304,7 +318,7 @@ def test_past_http_date_does_not_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert sleeps == []
 
 
@@ -318,7 +332,7 @@ def test_retry_after_over_limit_raises_without_sleep(
         return httpx.Response(429, headers={"Retry-After": "3600"})
 
     with _client(handler) as client, pytest.raises(RateLimitError) as caught:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert caught.value.status_code == 429
     assert caught.value.retry_after == 3600.0
     assert sleeps == []
@@ -332,7 +346,7 @@ def test_cumulative_wait_over_limit_raises(monkeypatch: pytest.MonkeyPatch) -> N
         return httpx.Response(429, headers={"Retry-After": "40"})
 
     with _client(handler) as client, pytest.raises(RateLimitError) as caught:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert sleeps == [40.0]
     assert caught.value.retry_after == 40.0
 
@@ -349,7 +363,7 @@ def test_get_retries_503_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        response = client._request("GET", "/ping")
+        response = _call(client, "GET", "/ping")
     assert response.status_code == 200
     assert calls["count"] == 2
     assert sleeps == [0.5]
@@ -366,7 +380,7 @@ def test_put_retries_503(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        response = client._request("put", "/item")
+        response = _call(client, "put", "/item")
     assert response.status_code == 200
     assert calls["count"] == 2
 
@@ -382,9 +396,22 @@ def test_delete_retries_connection_error(monkeypatch: pytest.MonkeyPatch) -> Non
         return httpx.Response(204)
 
     with _client(handler) as client:
-        response = client._request("DELETE", "/item")
+        response = _call(client, "DELETE", "/item")
     assert response.status_code == 204
     assert calls["count"] == 2
+
+
+def test_never_policy_does_not_retry_503() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(503)
+
+    with _client(handler) as client, pytest.raises(APIError) as caught:
+        client._request("PUT", "/item", retry=RetryPolicy.NEVER)
+    assert caught.value.status_code == 503
+    assert calls["count"] == 1
 
 
 def test_post_does_not_retry_503() -> None:
@@ -395,7 +422,7 @@ def test_post_does_not_retry_503() -> None:
         return httpx.Response(503)
 
     with _client(handler) as client, pytest.raises(APIError) as caught:
-        client._request("POST", "/write")
+        _call(client, "POST", "/write")
     assert caught.value.status_code == 503
     assert calls["count"] == 1
 
@@ -408,7 +435,7 @@ def test_400_is_not_retried() -> None:
         return httpx.Response(400)
 
     with _client(handler) as client, pytest.raises(APIError) as caught:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert caught.value.status_code == 400
     assert calls["count"] == 1
 
@@ -418,7 +445,7 @@ def test_exhausted_429_raises_rate_limit_error() -> None:
         return httpx.Response(429, headers={"Retry-After": "0"})
 
     with _client(handler) as client, pytest.raises(RateLimitError) as caught:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert caught.value.retry_after == 0.0
 
 
@@ -430,7 +457,7 @@ def test_timeout_is_wrapped() -> None:
         _client(handler) as client,
         pytest.raises(TransportError, match="timed out") as caught,
     ):
-        client._request("POST", "/write")
+        _call(client, "POST", "/write")
     _assert_detached(caught.value)
 
 
@@ -446,7 +473,7 @@ def test_get_retries_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     with _client(handler) as client:
-        response = client._request("GET", "/ping")
+        response = _call(client, "GET", "/ping")
     assert response.status_code == 200
     assert sleeps == [0.5]
 
@@ -463,7 +490,7 @@ def test_timeout_retry_over_limit_stays_transport_error(
         _client(handler) as client,
         pytest.raises(TransportError, match="retry wait exceeds limit") as caught,
     ):
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     _assert_detached(caught.value)
     assert not isinstance(caught.value, RateLimitError)
 
@@ -478,7 +505,7 @@ def test_503_retry_over_limit_raises_rate_limit_error(
         return httpx.Response(503, headers={"Retry-After": "3600"})
 
     with _client(handler) as client, pytest.raises(RateLimitError) as caught:
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     assert caught.value.status_code == 503
     assert caught.value.retry_after == 3600.0
     assert sleeps == []
@@ -493,7 +520,7 @@ def test_query_only_path_is_logged_without_query(caplog: pytest.LogCaptureFixtur
         _client(handler) as client,
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
     ):
-        client._request("GET", "?token=secret-token")
+        _call(client, "GET", "?token=secret-token")
     assert "secret-token" not in caplog.text
     assert "request GET / attempt 1" in caplog.text
 
@@ -510,7 +537,7 @@ def test_connection_retry_over_limit_stays_transport_error(
         _client(handler) as client,
         pytest.raises(TransportError, match="retry wait exceeds limit") as caught,
     ):
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     _assert_detached(caught.value)
     assert not isinstance(caught.value, RateLimitError)
 
@@ -523,7 +550,7 @@ def test_post_does_not_retry_connection_error() -> None:
         _client(handler) as client,
         pytest.raises(TransportError, match="connection failed") as caught,
     ):
-        client._request("POST", "/write")
+        _call(client, "POST", "/write")
     _assert_detached(caught.value)
 
 
@@ -535,7 +562,7 @@ def test_other_http_error_is_wrapped() -> None:
         _client(handler) as client,
         pytest.raises(TransportError, match="request failed") as caught,
     ):
-        client._request("GET", "/ping")
+        _call(client, "GET", "/ping")
     _assert_detached(caught.value)
 
 
@@ -552,7 +579,7 @@ def test_transport_failure_logs_class_name_without_exception_text(
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
         pytest.raises(TransportError, match="connection failed"),
     ):
-        client._request("POST", "/write")
+        _call(client, "POST", "/write")
     assert "ConnectError" in caplog.text
     assert detail not in caplog.text
 
@@ -565,10 +592,10 @@ def test_logs_omit_secrets(caplog: pytest.LogCaptureFixture) -> None:
         _client(handler) as client,
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
     ):
-        client._request(
+        _call(
+            client,
             "POST",
             "/login?token=secret-token",
-            headers={"Authorization": "Bearer secret-token"},
             json={"password": "secret-password"},
         )
     text = caplog.text
@@ -599,7 +626,8 @@ def test_injected_client_does_not_follow_redirects(status_code: int) -> None:
     client = Client(http_client=http_client)
     try:
         with pytest.raises(APIError) as caught:
-            client._request(
+            _call(
+                client,
                 "POST",
                 "/login",
                 json={"password": "secret-password"},
