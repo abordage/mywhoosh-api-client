@@ -5,6 +5,33 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.5.0 (2026-12-22)
+
+### Bug Fixes
+
+- Raise AuthenticationError when the profile token is rejected
+  ([#34](https://github.com/abordage/mywhoosh-api-client/pull/34),
+  [`5f2e8a4`](https://github.com/abordage/mywhoosh-api-client/commit/5f2e8a438de59212b5340316f10a4af2d81b0e8c))
+
+### Documentation
+
+- Correct the compatibility note ([#36](https://github.com/abordage/mywhoosh-api-client/pull/36),
+  [`63a1f7c`](https://github.com/abordage/mywhoosh-api-client/commit/63a1f7c964b48b7010e07cc27cb82fb8d308cfab))
+
+- Split quick start and reference ([#33](https://github.com/abordage/mywhoosh-api-client/pull/33),
+  [`2049cec`](https://github.com/abordage/mywhoosh-api-client/commit/2049cec09503ab985a7f4aeb80ace36518a48464))
+
+### Features
+
+- Update FTP, weight and height ([#32](https://github.com/abordage/mywhoosh-api-client/pull/32),
+  [`ac0bce3`](https://github.com/abordage/mywhoosh-api-client/commit/ac0bce3774941162c8eca5f164cac63385b2f969))
+
+### Refactoring
+
+- Unify re-login and retry policy ([#31](https://github.com/abordage/mywhoosh-api-client/pull/31),
+  [`20fb638`](https://github.com/abordage/mywhoosh-api-client/commit/20fb6383b0db72c3177322c48e933d1deed596a9))
+
+
 ## v0.4.0 (2026-12-22)
 
 ### Features
