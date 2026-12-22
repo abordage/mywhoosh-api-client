@@ -71,7 +71,7 @@ Treat the session file like a password. Do not commit it.
 
 To remove the device, unlink it in the MyWhoosh app under Logged-in devices, then delete the file.
 
-Passwords, tokens, device ids, `whoosh_id` and the file address are not written to logs or to `repr`.
+The library does not write passwords, tokens, device ids, `whoosh_id` or the file address to logs or to `repr`. `httpx` can log the file address: see [File address in the log](activities.md#file-address-in-the-log).
 
 ## Custom store
 
