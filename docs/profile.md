@@ -5,11 +5,11 @@
 `get_profile` returns `Profile`. The session must contain `whoosh_id`. The
 request is `POST` with read action 1052.
 
-An invalid token on a profile call returns HTTP 426. Without
-`reauth_on_401` the caller sees `APIError` with `status_code` 426, not
-`AuthenticationError`. Log in again, or enable `reauth_on_401`. The README
-example catches `AuthenticationError` around `list_activities` and does not
-catch this 426.
+An invalid token on a profile call returns HTTP 426. The caller sees
+`AuthenticationError`, the same as a rejected token on the activity list.
+The HTTP status stays on `__cause__`. If HTTP 426 returns again right after
+a new login, the error is `APIError`. Log in again, or enable
+`reauth_on_401`.
 
 ```python
 profile = client.get_profile()

@@ -4,11 +4,11 @@
 
 | Exception | When it is raised | What the caller should do |
 | --- | --- | --- |
-| `AuthenticationError` | Login failed, the stored token was rejected with HTTP 401, or the session has no token or `whoosh_id` | Log in again with the official app closed |
+| `AuthenticationError` | Login failed, the stored token was rejected with HTTP 401, a profile token was rejected with HTTP 426, or the session has no token or `whoosh_id` | Log in again with the official app closed |
 | `DeviceTrustError` | The device must be approved by email | Approve the device from the email, then log in again with the same store |
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
-| `APIError` | The server returned an unsuccessful HTTP status. A rejected profile token without `reauth_on_401` is HTTP 426 | Inspect `status_code`. For HTTP 426 on a profile call, log in again or enable `reauth_on_401`. For a profile write, read the profile again if the outcome is unknown |
+| `APIError` | The server returned an unsuccessful HTTP status. HTTP 426 on login, activities or FIT stays `APIError`. HTTP 426 on a profile call after a new login also stays `APIError` | Inspect `status_code`. For a profile write, read the profile again if the outcome is unknown |
 | `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on the profile `PUT`, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. After `update_profile`, read the profile again |
 | `TransportError` | Timeout, a dropped connection, or a call on a closed client | Open a new client if this one is closed. Retry a read. After `update_profile`, read the profile again |
 | `ResponseError` | The body could not be parsed, or a profile update was not confirmed | Do not retry blindly. Read the profile again after a write |
@@ -21,7 +21,7 @@ these except `ValueError` are subclasses of `MyWhooshError`.
 `retry_after` on `RateLimitError` may be `None`.
 
 The README example catches `AuthenticationError` around `list_activities`.
-That does not catch HTTP 426 from `get_profile` or `update_profile`.
+The same catch works for a rejected profile token.
 
 ## Retries
 

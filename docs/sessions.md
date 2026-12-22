@@ -114,9 +114,9 @@ default is off.
 With the official app open, a re-login is refused. A missing `whoosh_id` does
 not trigger that re-login.
 
-`get_profile` and `update_profile` also treat HTTP 426 as a rejected token.
-Without `reauth_on_401` that rejection is `APIError` with `status_code` 426,
-not `AuthenticationError`. Other methods do not treat 426 as a rejected token.
+`get_profile` and `update_profile` also treat HTTP 426 as a rejected token
+and raise `AuthenticationError`. If HTTP 426 returns again right after a new
+login, the error is `APIError`. Other methods leave HTTP 426 as `APIError`.
 See [profile](profile.md).
 
 ## Official app
