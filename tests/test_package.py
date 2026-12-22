@@ -1,4 +1,6 @@
 import inspect
+import tomllib
+from pathlib import Path
 
 import mywhoosh_api_client
 from mywhoosh_api_client import (
@@ -35,7 +37,10 @@ PUBLIC = {
 
 
 def test_version_is_exposed() -> None:
-    assert mywhoosh_api_client.__version__ == "0.0.0"
+    project = tomllib.loads(
+        (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert mywhoosh_api_client.__version__ == project["project"]["version"]
 
 
 def test_public_api_matches_all() -> None:
