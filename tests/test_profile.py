@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from mywhoosh_api_client import (
+    APIError,
     AuthenticationError,
     Client,
     Gender,
@@ -392,6 +393,61 @@ def test_second_401_after_reauth_raises_authentication_error() -> None:
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
         client.get_profile()
+    assert calls == {"login": 2, "profile": 2}
+    client.close()
+    http_client.close()
+
+
+def test_http_426_without_reauth_keeps_api_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(426)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError, match="426") as caught:
+        client.get_profile()
+    assert caught.value.status_code == 426
+    client.close()
+    http_client.close()
+
+
+def test_http_426_with_reauth_logs_in_once_more() -> None:
+    calls = {"login": 0, "profile": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["profile"] += 1
+        if calls["profile"] == 1:
+            return httpx.Response(426)
+        return httpx.Response(200, json=_profile_body())
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    profile = client.get_profile()
+    assert profile.ftp_watts == FTP
+    assert calls == {"login": 2, "profile": 2}
+    client.close()
+    http_client.close()
+
+
+def test_second_426_after_reauth_keeps_api_error() -> None:
+    calls = {"login": 0, "profile": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["profile"] += 1
+        return httpx.Response(426)
+
+    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    store.save(Session(device_id=DEVICE_ID))
+    client.login(USERNAME, CALLER_VALUE)
+    with pytest.raises(APIError, match="426") as caught:
+        client.get_profile()
+    assert caught.value.status_code == 426
     assert calls == {"login": 2, "profile": 2}
     client.close()
     http_client.close()

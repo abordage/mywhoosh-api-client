@@ -220,6 +220,7 @@ class Client:
         is beats per minute. For those measures zero is ``None``. Totals and
         progress keep zero. ``gender`` uses codes confirmed as male on one live
         account on 2026-12-22; female comes from published registration notes.
+        On 2026-12-22 an invalid token returned HTTP 426 for this read.
         """
         with self._lock:
             if self._closed:
@@ -353,21 +354,33 @@ class Client:
         try:
             return self._read_profile(body)
         except AuthenticationError:
-            if not (
-                self._reauth_on_401 and self._username is not None and self._password is not None
-            ):
+            if not self._can_reauth():
                 raise
-            self._login(self._username, self._password)
-            session = self._session_store.load()
-            if session is None or session.whoosh_id is None or session.whoosh_id == "":
-                raise AuthenticationError(_MISSING_WHOOSH_ID) from None
-            body["WhooshId"] = session.whoosh_id
-            body["DeviceId"] = session.device_id
-            body["CorrelationId"] = str(uuid.uuid4())
-            try:
-                return self._read_profile(body)
-            except AuthenticationError:
-                raise AuthenticationError("token was rejected") from None
+            return self._retry_profile(body)
+        except APIError as exc:
+            if exc.status_code != 426 or not self._can_reauth():
+                raise
+            return self._retry_profile(body)
+
+    def _can_reauth(self) -> bool:
+        return self._reauth_on_401 and self._username is not None and self._password is not None
+
+    def _retry_profile(self, body: dict[str, object]) -> Profile:
+        username = self._username
+        password = self._password
+        if username is None or password is None:
+            raise AuthenticationError("token was rejected")
+        self._login(username, password)
+        session = self._session_store.load()
+        if session is None or session.whoosh_id is None or session.whoosh_id == "":
+            raise AuthenticationError(_MISSING_WHOOSH_ID) from None
+        body["WhooshId"] = session.whoosh_id
+        body["DeviceId"] = session.device_id
+        body["CorrelationId"] = str(uuid.uuid4())
+        try:
+            return self._read_profile(body)
+        except AuthenticationError:
+            raise AuthenticationError("token was rejected") from None
 
     def _read_profile(self, body: dict[str, object]) -> Profile:
         response = self._request(
