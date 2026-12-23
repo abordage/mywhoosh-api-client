@@ -52,7 +52,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `logout` | Clears the stored token and `whoosh_id` in the local session only | No |
 | `has_access_token` | Reports whether a token is stored | No |
 | `list_activities` | Returns one page of activities | No |
-| `iter_activities` | Yields every activity | No |
+| `iter_activities` | Yields activities, optionally from a start time | No |
 | `download_fit` | Returns the original FIT bytes | No |
 | `get_profile` | Returns the account profile | No |
 | `update_profile` | Writes FTP, weight or height | Yes |

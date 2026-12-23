@@ -39,13 +39,34 @@ A field the server omits is `None`; `id` and `activities` are always set.
 
 ## All activities
 
-`iter_activities` yields every activity and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
+`iter_activities` yields activities and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
+
+`since` keeps activities whose `started_at` is at or after that instant. The bound is inclusive. `since` must be a datetime with a timezone. `since=None` reads the full list, including the first sync when no date has been saved yet. If `started_at` is missing, `created_at` is used; if both are missing, the activity is yielded.
+
+Reading stops as soon as older activities are reached.
 
 Pages are requested as you read. An activity that appears twice is returned once.
 
 Incomplete paging data raises `ResponseError`.
 
 If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
+
+To sync new activities, save `started_at` of the newest activity, pass it as `since` on the next run, and skip identifiers already stored: the bound is inclusive, so the last known activity is returned again. An activity uploaded late can have `started_at` older than `since` and will not appear; keep a date margin for that case.
+
+```python
+from datetime import datetime
+
+known_ids: set[str] = set()
+since: datetime | None = None  # first run reads every activity
+
+for activity in client.iter_activities(since=since):
+    if since is None:
+        since = activity.started_at
+    if activity.id in known_ids:
+        continue
+    known_ids.add(activity.id)
+    print(activity.id, activity.started_at)
+```
 
 ## FIT file
 

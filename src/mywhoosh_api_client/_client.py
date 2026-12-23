@@ -888,18 +888,28 @@ class Client:
             self._require_ready(token=True)
             return self._update_profile(changes)
 
-    def iter_activities(self) -> Iterator[Activity]:
-        """Yield every activity, newest first, requesting pages as they are read.
+    def iter_activities(self, *, since: datetime | None = None) -> Iterator[Activity]:
+        """Yield activities, newest first, requesting pages as they are read.
+
+        ``since`` keeps activities whose start is at or after that instant.
+        It must be a datetime with a timezone. ``None`` reads the full list.
+        If ``started_at`` is missing, ``created_at`` is used. If both are
+        missing, the activity is yielded. Reading stops as soon as older
+        activities are reached.
 
         Pages are requested as you read. An activity that appears twice is
         returned once. Incomplete paging data raises ``ResponseError``. If an
         activity is deleted while reading, a record can be skipped or the next
         request can raise ``ResponseError``. Start the read again in that case.
 
+        Args:
+            since: Inclusive lower bound. ``None`` reads every activity.
+
         Yields:
-            Each activity, newest first.
+            Each matching activity, newest first.
 
         Raises:
+            ValueError: ``since`` is not a datetime with a timezone.
             AuthenticationError: The token is missing or was rejected.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
@@ -909,6 +919,11 @@ class Client:
             ResponseError: A page could not be parsed, or paging data is incomplete.
             SessionStoreError: The session could not be read or written.
         """
+        if since is not None:
+            _require_aware_datetime("since", since)
+        return self._iter_activities(since)
+
+    def _iter_activities(self, since: datetime | None) -> Iterator[Activity]:
         seen: set[str] = set()
         page_number = 1
         while True:
@@ -925,7 +940,23 @@ class Client:
                 if activity.id in seen:
                     continue
                 seen.add(activity.id)
-                yield activity
+                if since is None:
+                    yield activity
+                    continue
+                stamp = (
+                    activity.started_at if activity.started_at is not None else activity.created_at
+                )
+                if stamp is None or stamp >= since:
+                    yield activity
+                # Stop on created_at < since for either sort field, while
+                # created_at is not earlier than started_at. Sorted by
+                # created_at, later items have an even smaller created_at, so
+                # started_at is also before since. Sorted by started_at, this
+                # item already has started_at <= created_at < since, and later
+                # items have started_at no greater. created_at may rise when a
+                # ride is uploaded late; that does not make an early stop unsafe.
+                if activity.created_at is not None and activity.created_at < since:
+                    return
             if page_number >= page.total_pages:
                 return
             page_number += 1
@@ -1331,12 +1362,16 @@ class Client:
         return Response(status_code=response.status_code, content=response.content)
 
 
-def _calendar_epoch(name: str, value: object) -> int:
+def _require_aware_datetime(name: str, value: object) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None:
         raise ValueError(f"{name} must be a datetime with a timezone")
     if value.tzinfo.utcoffset(value) is None:
         raise ValueError(f"{name} must be a datetime with a timezone")
-    return math.ceil(value.timestamp())
+    return value
+
+
+def _calendar_epoch(name: str, value: object) -> int:
+    return math.ceil(_require_aware_datetime(name, value).timestamp())
 
 
 def _require_label(name: str, value: object) -> None:
