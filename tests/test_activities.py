@@ -134,6 +134,11 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert not hasattr(activity, "activityFileId")
     assert activity.activity_file_id == "file-secret"
     assert "file-secret" not in repr(activity)
+    assert activity.average_power_watts is None
+    assert activity.average_heart_rate_bpm is None
+    assert activity.elevation_m is None
+    assert not hasattr(activity, "watt")
+    assert not hasattr(activity, "heartrate")
     assert not hasattr(activity, "elevation")
     assert seen["host"] == "service14.mywhoosh.com"
     assert seen["path"] == ACTIVITIES_PATH
@@ -827,9 +832,121 @@ def test_list_activities_maps_unknown_sport_name() -> None:
     http_client.close()
 
 
+def test_activity_metrics_keep_zero_except_heart_rate() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(watt=0, heartrate=0, elevation=0)]),
+        )
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.average_power_watts == 0.0
+    assert activity.average_heart_rate_bpm is None
+    assert activity.elevation_m == 0.0
+    client.close()
+    http_client.close()
+
+
+def test_activity_metrics_are_read() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page([_record(watt=180, heartrate=142, elevation=35.5)]),
+        )
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.average_power_watts == 180.0
+    assert activity.average_heart_rate_bpm == 142.0
+    assert activity.elevation_m == 35.5
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("watt", True),
+        ("watt", "180"),
+        ("watt", -1),
+        ("heartrate", True),
+        ("heartrate", "142"),
+        ("heartrate", -1),
+        ("elevation", True),
+        ("elevation", "10"),
+        ("elevation", -1),
+    ],
+)
+def test_invalid_activity_metric_becomes_none(
+    field: str, value: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(**{field: value})]))
+
+    client, http_client, _store = _client(handler)
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    public = {
+        "watt": "average_power_watts",
+        "heartrate": "average_heart_rate_bpm",
+        "elevation": "elevation_m",
+    }[field]
+    assert getattr(activity, public) is None
+    assert public in caplog.text
+    assert "180" not in caplog.text
+    assert "142" not in caplog.text
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    ("field", "token", "public"),
+    [
+        ("watt", "NaN", "average_power_watts"),
+        ("watt", "Infinity", "average_power_watts"),
+        ("heartrate", "-Infinity", "average_heart_rate_bpm"),
+        ("elevation", "NaN", "elevation_m"),
+    ],
+)
+def test_non_finite_activity_metric_becomes_none_without_values(
+    field: str, token: str, public: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = (
+        '{"error":false,"code":200,"data":{"results":[{"id":"'
+        + ACTIVITY_ID
+        + '","title":"'
+        + TITLE
+        + '","'
+        + field
+        + '":'
+        + token
+        + "}]}}"
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body.encode())
+
+    client, http_client, _store = _client(handler)
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert getattr(activity, public) is None
+    assert public in caplog.text
+    assert token not in caplog.text
+    assert TITLE not in caplog.text
+    client.close()
+    http_client.close()
+
+
 def test_user_activity_still_rejects_invalid_optional_fields() -> None:
     with pytest.raises(ValueError, match="distance"):
         Activity.model_validate({"id": ACTIVITY_ID, "distance": "12.5"})
+    with pytest.raises(ValueError, match="metric"):
+        Activity.model_validate({"id": ACTIVITY_ID, "watt": -1})
+    with pytest.raises(ValueError, match="metric"):
+        Activity.model_validate({"id": ACTIVITY_ID, "heartrate": True})
+    with pytest.raises(ValueError, match="metric"):
+        Activity.model_validate({"id": ACTIVITY_ID, "elevation": "10"})
 
 
 @pytest.mark.parametrize(

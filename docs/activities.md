@@ -28,6 +28,9 @@ for activity in page.activities:
 | `Activity.distance_km` | km |
 | `Activity.duration` | `timedelta` |
 | `Activity.activity_file_id` | identifier |
+| `Activity.average_power_watts` | W |
+| `Activity.average_heart_rate_bpm` | bpm |
+| `Activity.elevation_m` | m |
 | `ActivityPage.activities` | tuple |
 | `ActivityPage.current_page` | page number |
 | `ActivityPage.total_pages` | count |
@@ -37,7 +40,7 @@ A field the server omits is `None`; `id` and `activities` are always set. An unk
 
 If an optional field has an invalid value, that field is `None` and the rest of the record is kept. The library writes a `WARNING` on logger `mywhoosh_api_client` with the field name and the number of records on that page. The log does not include the value or the activity id. A missing or invalid `id`, a record that is not an object, a missing `results` list, or invalid page counters still raise `ResponseError`. Constructing `Activity` yourself still rejects invalid values.
 
-`distance_km` is kilometres. `duration` is the value reported by the server and may differ from the duration shown in the official app.
+`distance_km` is kilometres. `duration` is the value reported by the server and may differ from the duration shown in the official app. `average_power_watts` keeps zero. `average_heart_rate_bpm` is `None` when the server sends zero, because that means no heart-rate sensor. `elevation_m` is elevation gain in metres, not altitude above sea level, and keeps zero. A missing metric is `None`.
 
 ## All activities
 
