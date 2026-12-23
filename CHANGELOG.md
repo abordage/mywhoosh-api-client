@@ -5,6 +5,17 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.7.0 (2026-12-23)
+
+### Features
+
+- List catalog workouts ([#43](https://github.com/abordage/mywhoosh-api-client/pull/43),
+  [`24711d0`](https://github.com/abordage/mywhoosh-api-client/commit/24711d0a85915f8f053508b92e37c0074a5f4c72))
+
+- List favorite workouts ([#42](https://github.com/abordage/mywhoosh-api-client/pull/42),
+  [`fa834a8`](https://github.com/abordage/mywhoosh-api-client/commit/fa834a8ce8cf7b52929adff69e30ed087d88cbd4))
+
+
 ## v0.6.0 (2026-12-23)
 
 ### Documentation
