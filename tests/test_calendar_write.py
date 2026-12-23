@@ -12,10 +12,14 @@ from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
     CalendarEntry,
+    CalendarEntryState,
+    CalendarEntryType,
     Client,
+    CustomWorkout,
     ResponseError,
     Session,
     TransportError,
+    Workout,
 )
 from mywhoosh_api_client._calendar import CALENDAR_CREATE_PATH
 from mywhoosh_api_client._login import LOGIN_PATH
@@ -93,15 +97,50 @@ def _ok(data: object) -> dict[str, object]:
     return {"status": True, "code": 200, "data": data, "message": "ok", "errors": []}
 
 
+def _workout(**overrides: object) -> Workout:
+    payload: dict[str, object] = {
+        "workout_id": WORKOUT_ID,
+        "title": TITLE,
+        "description": DESCRIPTION,
+        "duration": DURATION,
+        "tss": 42,
+        "category": "Endurance",
+    }
+    payload.update(overrides)
+    return Workout.model_validate(payload)
+
+
+def _custom(**overrides: object) -> CustomWorkout:
+    payload: dict[str, object] = {
+        "workout_id": WORKOUT_ID,
+        "title": TITLE,
+        "description": DESCRIPTION,
+        "duration": DURATION,
+        "tss": 42,
+    }
+    payload.update(overrides)
+    return CustomWorkout.model_validate(payload)
+
+
+def _entry(**overrides: object) -> CalendarEntry:
+    payload: dict[str, object] = {
+        "id": ENTRY_ID,
+        "type": CalendarEntryType.WORKOUT,
+        "state": CalendarEntryState.NOT_STARTED,
+        "workout_id": WORKOUT_ID,
+        "title": TITLE,
+        "description": DESCRIPTION,
+        "starts_at": START,
+        "ends_at": START + DURATION,
+        "tss": 42,
+        "sport_type": "E_Cycling",
+    }
+    payload.update(overrides)
+    return CalendarEntry.model_validate(payload)
+
+
 def _schedule(client: Client) -> CalendarEntry:
-    return client.schedule_workout(
-        WORKOUT_ID,
-        START,
-        title=TITLE,
-        duration=DURATION,
-        description=DESCRIPTION,
-        tss=42,
-    )
+    return client.schedule_workout(_workout(), START)
 
 
 def test_schedule_workout_sends_the_full_body_and_returns_the_entry() -> None:
@@ -146,10 +185,8 @@ def test_schedule_workout_rounds_fractional_start_and_duration_up() -> None:
 
     client, http_client, _store = _client(handler)
     client.schedule_workout(
-        WORKOUT_ID,
+        _workout(duration=timedelta(seconds=1, microseconds=1), tss=None, description=None),
         start,
-        title=TITLE,
-        duration=timedelta(seconds=1, microseconds=1),
     )
     body = seen["body"]
     assert isinstance(body, dict)
@@ -162,44 +199,46 @@ def test_schedule_workout_rounds_fractional_start_and_duration_up() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "match"),
+    ("workout", "start", "match"),
     [
-        ({"workout_id": ""}, "workout_id"),
-        ({"workout_id": 1}, "workout_id"),
-        ({"title": ""}, "title"),
-        ({"title": "   "}, "title"),
-        ({"title": 1}, "title"),
-        ({"duration": timedelta(0)}, "duration"),
-        ({"duration": "1h"}, "duration"),
-        ({"tss": True}, "tss"),
-        ({"tss": -1}, "tss"),
-        ({"start": datetime(2026, 12, 22, 10, 0)}, "start"),  # noqa: DTZ001
-        ({"description": 1}, "description"),
+        ("42", START, "Workout, CustomWorkout or CalendarEntry"),
+        (_workout(duration=timedelta(0)), START, "duration"),
+        (_workout(tss=-1), START, "tss"),
+        (_workout(), datetime(2026, 12, 22, 10, 0), "start"),  # noqa: DTZ001
+        (_custom(duration=timedelta(0)), START, "duration"),
+        (_entry(type=CalendarEntryType.FREE_RIDE, workout_id=None), START, "calendar workout"),
+        (_entry(workout_id=None), START, "workout_id"),
+        (_entry(title=None), START, "title"),
+        (_entry(ends_at=None), START, "ends_at"),
+        (_entry(sport_type="E_Running"), START, "sport_type"),
+        (_entry(ends_at=START), START, "duration"),
     ],
 )
-def test_schedule_workout_rejects_invalid_arguments(kwargs: dict[str, object], match: str) -> None:
+def test_schedule_workout_rejects_invalid_arguments(
+    workout: object, start: datetime, match: str
+) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    payload = {
-        "workout_id": WORKOUT_ID,
-        "start": START,
-        "title": TITLE,
-        "duration": DURATION,
-        "description": DESCRIPTION,
-        "tss": 42,
-    }
-    payload.update(kwargs)
     with pytest.raises(ValueError, match=match):
-        client.schedule_workout(
-            payload["workout_id"],  # type: ignore[arg-type]
-            payload["start"],  # type: ignore[arg-type]
-            title=payload["title"],  # type: ignore[arg-type]
-            duration=payload["duration"],  # type: ignore[arg-type]
-            description=payload["description"],  # type: ignore[arg-type]
-            tss=payload["tss"],  # type: ignore[arg-type]
-        )
+        client.schedule_workout(workout, start)  # type: ignore[arg-type]
+    client.close()
+    http_client.close()
+
+
+def test_schedule_workout_accepts_custom_workout_and_calendar_entry() -> None:
+    bodies: list[object] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=_ok(_record()))
+
+    client, http_client, _store = _client(handler)
+    client.schedule_workout(_custom(tss=None), START)
+    client.schedule_workout(_entry(tss=None, sport_type=None), START)
+    assert bodies[0] == {**_create_body(), "TSS": 0}
+    assert bodies[1] == {**_create_body(), "TSS": 0}
     client.close()
     http_client.close()
 
@@ -408,7 +447,7 @@ def test_schedule_workout_keeps_title_spaces() -> None:
         return httpx.Response(200, json=_ok(_record(TaskName=title)))
 
     client, http_client, _store = _client(handler)
-    client.schedule_workout(WORKOUT_ID, START, title=title, duration=DURATION)
+    client.schedule_workout(_workout(title=title, tss=None, description=None), START)
     body = seen["body"]
     assert isinstance(body, dict)
     assert body["TaskName"] == title
@@ -475,7 +514,7 @@ def test_schedule_workout_keeps_other_timezone_start() -> None:
         return httpx.Response(200, json=_ok(_record()))
 
     client, http_client, _store = _client(handler)
-    client.schedule_workout(WORKOUT_ID, start, title=TITLE, duration=DURATION)
+    client.schedule_workout(_workout(), start)
     body = seen["body"]
     assert isinstance(body, dict)
     assert body["TaskStartedTimeEpoc"] == START_EPOCH

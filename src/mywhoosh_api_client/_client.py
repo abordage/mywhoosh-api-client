@@ -23,6 +23,7 @@ from mywhoosh_api_client._activities import (
 from mywhoosh_api_client._calendar import (
     CALENDAR_CREATE_PATH,
     CALENDAR_PATH,
+    CALENDAR_SPORT_MODE,
     calendar_entry_path,
     create_workout_body,
     duration_seconds,
@@ -79,6 +80,7 @@ from mywhoosh_api_client._models import (
     Activity,
     ActivityPage,
     CalendarEntry,
+    CalendarEntryType,
     CustomWorkout,
     FavoriteWorkout,
     LoginResult,
@@ -696,22 +698,17 @@ class Client:
 
     def schedule_workout(
         self,
-        workout_id: str,
+        workout: Workout | CustomWorkout | CalendarEntry,
         start: datetime,
-        *,
-        title: str,
-        duration: timedelta,
-        description: str | None = None,
-        tss: float = 0,
     ) -> CalendarEntry:
         """Place one workout on the calendar and return the entry from the server.
 
-        ``start`` must be a datetime with a timezone. Fractional seconds of
-        ``start`` and ``duration`` are rounded up. ``title`` must be a
-        non-empty string. ``duration`` must be greater than zero. ``tss`` must
-        be a finite number greater than or equal to zero. The app plans
-        workouts by day. ``start`` selects the day, and its time is stored as
-        sent.
+        ``workout`` must be a ``Workout``, ``CustomWorkout`` or a calendar
+        ``workout`` entry. Title, description, duration and TSS are taken from
+        that object. ``tss=None`` is sent as 0. ``start`` must be a datetime
+        with a timezone. Fractional seconds of ``start`` and duration are
+        rounded up. Duration must be greater than zero. The app plans workouts
+        by day. ``start`` selects the day, and its time is stored as sent.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
@@ -721,12 +718,8 @@ class Client:
         outcome is unknown: call ``list_calendar`` before retrying.
 
         Args:
-            workout_id: Workout identifier from an existing calendar entry.
+            workout: Catalog workout, custom workout or calendar workout entry.
             start: Aware datetime of the planned day.
-            title: Entry title.
-            duration: Planned duration.
-            description: Optional entry description.
-            tss: Training stress score. Zero is allowed.
 
         Returns:
             Calendar entry parsed from the create response.
@@ -741,6 +734,7 @@ class Client:
             ResponseError: The create body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
+        workout_id, title, duration, description, tss = _schedule_fields(workout)
         _require_label("workout_id", workout_id)
         _require_title(title)
         if description is not None and not isinstance(description, str):
@@ -1340,6 +1334,40 @@ class Client:
                 files=files,
             )
         return Response(status_code=response.status_code, content=response.content)
+
+
+def _schedule_fields(
+    workout: object,
+) -> tuple[str, str, timedelta, str | None, float]:
+    if isinstance(workout, CalendarEntry):
+        if workout.type is not CalendarEntryType.WORKOUT:
+            raise ValueError("workout must be a calendar workout entry")
+        if workout.workout_id is None or workout.workout_id == "":
+            raise ValueError("workout_id is missing")
+        if workout.title is None or workout.title.strip() == "":
+            raise ValueError("title must be a non-empty string")
+        if workout.ends_at is None:
+            raise ValueError("ends_at is missing")
+        if workout.sport_type is not None and workout.sport_type != CALENDAR_SPORT_MODE:
+            raise ValueError("sport_type must be E_Cycling or None")
+        tss = 0.0 if workout.tss is None else workout.tss
+        return (
+            workout.workout_id,
+            workout.title,
+            workout.ends_at - workout.starts_at,
+            workout.description,
+            tss,
+        )
+    if isinstance(workout, Workout | CustomWorkout):
+        tss = 0.0 if workout.tss is None else workout.tss
+        return (
+            workout.workout_id,
+            workout.title,
+            workout.duration,
+            workout.description,
+            tss,
+        )
+    raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
 
 
 def _calendar_epoch(name: str, value: object) -> int:

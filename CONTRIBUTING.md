@@ -24,11 +24,12 @@ because the GitHub queue for macOS arm64 runners is long.
 - Fill the pull request description from the template. Do not delete a section
   whose value is `None`.
 - `main` is merged by squash only. The squash commit title is the pull request
-  title plus `(#N)`, and the squash commit body is empty. The description stays
-  in the pull request. The title decides the release. CI checks the title.
-- Mark a breaking change only with `!` in the title, for example `feat!: ...`.
-  `BREAKING CHANGE:` in the pull request description does not affect the
-  release.
+  title plus `(#N)`, and the squash commit body is empty, except for a breaking
+  change. For a breaking change the body is one `BREAKING CHANGE:` line with
+  the call replacement. The description stays in the pull request. The title
+  decides the release. CI checks the title.
+- Mark a breaking change with `!` in the title, for example `feat!: ...`.
+  Put the same `BREAKING CHANGE:` line in the pull request description.
 - Do not write the CI skip marker in the pull request title.
 - Do not force-push a branch under review; add commits instead.
 
