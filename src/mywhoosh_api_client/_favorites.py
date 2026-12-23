@@ -19,11 +19,6 @@ FAVORITE_ITEM_TYPE = "E_Cycling"
 FAVORITE_FILE_NAME = "favorites.json"
 
 
-def parse_favorites(content: bytes) -> tuple[FavoriteWorkout, ...]:
-    """Return favorite workouts in server order."""
-    return favorites_from_items(parse_favorite_items(content))
-
-
 def favorites_from_items(items: Sequence[Mapping[str, object]]) -> tuple[FavoriteWorkout, ...]:
     """Return public favorite models from items that already passed the shared check."""
     return tuple(_parse_item(item, index) for index, item in enumerate(items))
@@ -40,15 +35,7 @@ def parse_favorite_items(content: bytes) -> tuple[dict[str, object], ...]:
         raise ResponseError(
             "favorite response is incomplete: data.listOfFavouriteWorkouts:list_type"
         )
-    parsed: list[dict[str, object]] = []
-    for index, item in enumerate(items):
-        _parse_item(item, index)
-        if not isinstance(item, dict):
-            raise ResponseError(
-                f"favorite response is incomplete: data.listOfFavouriteWorkouts.{index}:dict_type"
-            )
-        parsed.append(dict(item))
-    return tuple(parsed)
+    return tuple(_checked_item(item, index) for index, item in enumerate(items))
 
 
 def parse_favorite_write(content: bytes) -> None:
@@ -76,12 +63,20 @@ def new_favorite_item(workout_id: str, title: str) -> dict[str, object]:
     }
 
 
-def _parse_item(item: object, index: int) -> FavoriteWorkout:
+def _checked_item(item: object, index: int) -> dict[str, object]:
     prefix = f"data.listOfFavouriteWorkouts.{index}"
     if not isinstance(item, dict):
         raise ResponseError(f"favorite response is incomplete: {prefix}:dict_type")
-    workout_id = _workout_id(item.get("workoutId"), f"{prefix}.workout_id")
-    title = optional_text(item.get("workoutName"), f"{prefix}.title", "favorite")
+    _workout_id(item.get("workoutId"), f"{prefix}.workout_id")
+    optional_text(item.get("workoutName"), f"{prefix}.title", "favorite")
+    return dict(item)
+
+
+def _parse_item(item: object, index: int) -> FavoriteWorkout:
+    checked = _checked_item(item, index)
+    prefix = f"data.listOfFavouriteWorkouts.{index}"
+    workout_id = _workout_id(checked.get("workoutId"), f"{prefix}.workout_id")
+    title = optional_text(checked.get("workoutName"), f"{prefix}.title", "favorite")
     return FavoriteWorkout(workout_id=workout_id, title=title)
 
 

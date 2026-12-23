@@ -49,7 +49,6 @@ from mywhoosh_api_client._favorites import (
     new_favorite_item,
     parse_favorite_items,
     parse_favorite_write,
-    parse_favorites,
 )
 from mywhoosh_api_client._file import download_file, download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
@@ -337,7 +336,8 @@ class Client:
     def add_favorite_workout(self, workout_id: str, *, title: str) -> tuple[FavoriteWorkout, ...]:
         """Add one workout to favorites and return the list read back from the server.
 
-        ``workout_id`` must be ASCII digits. ``title`` must be a non-empty
+        ``workout_id`` must be a decimal number without leading zeros and at
+        most 19 digits. ``title`` must be a non-empty
         string. The server stores the favorite list as a whole. A change made
         in the official app between the read and the write is lost. Close the
         app before calling this method.
@@ -365,8 +365,8 @@ class Client:
             favorite.
 
         Raises:
-            ValueError: ``workout_id`` is not ASCII digits, or ``title`` is
-                empty.
+            ValueError: ``workout_id`` is not a decimal number without leading
+                zeros and at most 19 digits, or ``title`` is empty.
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
             RateLimitError: HTTP 429 on the write, or the retry limit was
@@ -387,7 +387,8 @@ class Client:
     def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
         """Remove one workout from favorites and return the list read back from the server.
 
-        ``workout_id`` must be ASCII digits. The server stores the favorite
+        ``workout_id`` must be a decimal number without leading zeros and at
+        most 19 digits. The server stores the favorite
         list as a whole. A change made in the official app between the read
         and the write is lost. Close the app before calling this method.
 
@@ -411,7 +412,8 @@ class Client:
             the list from the first read when the workout was already absent.
 
         Raises:
-            ValueError: ``workout_id`` is not ASCII digits.
+            ValueError: ``workout_id`` is not a decimal number without leading
+                zeros and at most 19 digits.
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
             RateLimitError: HTTP 429 on the write, or the retry limit was
@@ -842,16 +844,7 @@ class Client:
             raise TransportError("profile update outcome is unknown; read the profile again")
 
     def _read_favorites(self) -> tuple[FavoriteWorkout, ...]:
-        _session, whoosh_id = self._session_with_whoosh_id()
-        query = f"player_id={quote(whoosh_id, safe='')}&type={FAVORITE_TYPE}"
-        response = self._authorized_request(
-            "POST",
-            f"{FAVORITE_PATH}?{query}",
-            json=None,
-            base_url=FAVORITE_BASE_URL,
-            retry=RetryPolicy.READ,
-        )
-        return parse_favorites(response.content)
+        return favorites_from_items(self._read_favorite_items())
 
     def _read_favorite_items(self) -> tuple[dict[str, object], ...]:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -1078,8 +1071,16 @@ def _require_title(value: object) -> None:
 
 
 def _require_favorite_id(value: object) -> None:
-    if not isinstance(value, str) or not value.isascii() or not value.isdigit():
-        raise ValueError("workout_id must be ASCII digits")
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isdigit()
+        or len(value) > 19
+        or (len(value) > 1 and value.startswith("0"))
+    ):
+        raise ValueError(
+            "workout_id must be a decimal number without leading zeros and at most 19 digits"
+        )
 
 
 def _require_positive_int(name: str, value: object) -> int:

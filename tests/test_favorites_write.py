@@ -300,6 +300,9 @@ def test_broken_favorite_item_does_not_write() -> None:
         ("", NEW_TITLE),
         ("42a", NEW_TITLE),
         (" 42", NEW_TITLE),
+        ("042", NEW_TITLE),
+        ("0" * 20, NEW_TITLE),
+        ("1" * 5000, NEW_TITLE),
         (OTHER_ID, ""),
         (OTHER_ID, "   "),
     ],
@@ -320,8 +323,12 @@ def test_remove_favorite_workout_rejects_invalid_id() -> None:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match="ASCII digits"):
+    with pytest.raises(ValueError, match="decimal number"):
         client.remove_favorite_workout("nope")
+    with pytest.raises(ValueError, match="decimal number"):
+        client.remove_favorite_workout("042")
+    with pytest.raises(ValueError, match="decimal number"):
+        client.remove_favorite_workout("1" * 5000)
     client.close()
     http_client.close()
 
