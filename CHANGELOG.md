@@ -5,6 +5,14 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.12.0 (2026-12-23)
+
+### Features
+
+- Add since to iter_activities ([#57](https://github.com/abordage/mywhoosh-api-client/pull/57),
+  [`3504fa7`](https://github.com/abordage/mywhoosh-api-client/commit/3504fa7bb29a25d77fce549c6234a007e1d2277e))
+
+
 ## v0.11.0 (2026-12-23)
 
 ### Features
