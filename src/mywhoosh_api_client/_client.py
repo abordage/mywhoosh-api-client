@@ -948,13 +948,9 @@ class Client:
                 )
                 if stamp is None or stamp >= since:
                     yield activity
-                # Stop on created_at < since for either sort field, while
-                # created_at is not earlier than started_at. Sorted by
-                # created_at, later items have an even smaller created_at, so
-                # started_at is also before since. Sorted by started_at, this
-                # item already has started_at <= created_at < since, and later
-                # items have started_at no greater. created_at may rise when a
-                # ride is uploaded late; that does not make an early stop unsafe.
+                # The server does not document which date it sorts by. Stopping on
+                # created_at is safe for both: created_at is never earlier than
+                # started_at, so every later item also started before since.
                 if activity.created_at is not None and activity.created_at < since:
                     return
             if page_number >= page.total_pages:

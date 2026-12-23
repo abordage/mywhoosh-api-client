@@ -51,21 +51,26 @@ Incomplete paging data raises `ResponseError`.
 
 If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
 
-To sync new activities, save `started_at` of the newest activity, pass it as `since` on the next run, and skip identifiers already stored: the bound is inclusive, so the last known activity is returned again. An activity uploaded late can have `started_at` older than `since` and will not appear; keep a date margin for that case.
+To sync new activities, keep the identifiers already stored and `started_at` of the newest activity. On the next run pass that date minus a margin as `since` and skip known identifiers. The margin covers activities uploaded late: one that started before `since` is not returned. Save the returned date only after the loop finishes: activities come newest first, so a date saved from an interrupted run would hide the older ones.
 
 ```python
-from datetime import datetime
+from datetime import datetime, timedelta
 
-known_ids: set[str] = set()
-since: datetime | None = None  # first run reads every activity
+from mywhoosh_api_client import Client
 
-for activity in client.iter_activities(since=since):
-    if since is None:
-        since = activity.started_at
-    if activity.id in known_ids:
-        continue
-    known_ids.add(activity.id)
-    print(activity.id, activity.started_at)
+LATE_UPLOAD_MARGIN = timedelta(days=7)
+
+
+def sync(client: Client, known_ids: set[str], newest: datetime | None) -> datetime | None:
+    since = None if newest is None else newest - LATE_UPLOAD_MARGIN
+    for activity in client.iter_activities(since=since):
+        if activity.id in known_ids:
+            continue
+        known_ids.add(activity.id)
+        print(activity.id, activity.started_at)
+        if activity.started_at and (newest is None or activity.started_at > newest):
+            newest = activity.started_at
+    return newest
 ```
 
 ## FIT file
