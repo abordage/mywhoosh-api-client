@@ -82,8 +82,8 @@ def _create_body() -> dict[str, object]:
         "TaskEndEpochTime": END_EPOCH,
         "DayNo": 0,
         "MapId": 0,
-        "TSS": 42.0,
-        "SportMode": "",
+        "TSS": 42,
+        "SportMode": "E_Cycling",
         "TotalKilometers": 0,
         "TotalElevation": 0,
     }
@@ -111,11 +111,14 @@ def test_schedule_workout_sends_the_full_body_and_returns_the_entry() -> None:
         assert request.method == "POST"
         assert request.url.path == CALENDAR_CREATE_PATH
         seen["body"] = json.loads(request.content)
+        seen["text"] = request.content.decode()
         return httpx.Response(200, json=_ok(_record()))
 
     client, http_client, _store = _client(handler)
     entry = _schedule(client)
     assert seen["body"] == _create_body()
+    assert '"TSS":42' in str(seen["text"]).replace(" ", "")
+    assert '"TSS":42.0' not in str(seen["text"]).replace(" ", "")
     assert entry.id == ENTRY_ID
     assert entry.workout_id == WORKOUT_ID
     assert entry.title == TITLE
@@ -162,7 +165,10 @@ def test_schedule_workout_rounds_fractional_start_and_duration_up() -> None:
     ("kwargs", "match"),
     [
         ({"workout_id": ""}, "workout_id"),
+        ({"workout_id": 1}, "workout_id"),
         ({"title": ""}, "title"),
+        ({"title": "   "}, "title"),
+        ({"title": 1}, "title"),
         ({"duration": timedelta(0)}, "duration"),
         ({"duration": "1h"}, "duration"),
         ({"tss": True}, "tss"),
@@ -187,9 +193,9 @@ def test_schedule_workout_rejects_invalid_arguments(kwargs: dict[str, object], m
     payload.update(kwargs)
     with pytest.raises(ValueError, match=match):
         client.schedule_workout(
-            str(payload["workout_id"]),
+            payload["workout_id"],  # type: ignore[arg-type]
             payload["start"],  # type: ignore[arg-type]
-            title=str(payload["title"]),
+            title=payload["title"],  # type: ignore[arg-type]
             duration=payload["duration"],  # type: ignore[arg-type]
             description=payload["description"],  # type: ignore[arg-type]
             tss=payload["tss"],  # type: ignore[arg-type]
@@ -359,22 +365,25 @@ def test_calendar_write_logs_and_errors_omit_private_fields(
         return httpx.Response(404)
 
     client, http_client, _store = _client(handler)
-    with (
-        caplog.at_level(logging.DEBUG),
-        pytest.raises(ResponseError) as created,
-    ):
-        _schedule(client)
+    library_log = logging.getLogger("mywhoosh_api_client")
+    with caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"):
+        with pytest.raises(ResponseError) as created:
+            _schedule(client)
+        with pytest.raises(APIError) as missing:
+            client.delete_calendar_entry(ENTRY_ID)
     text = "".join(traceback.format_exception(created.value))
+    missing_text = "".join(traceback.format_exception(missing.value))
+    logged = "\n".join(
+        record.getMessage() for record in caplog.records if record.name.startswith(library_log.name)
+    )
     for secret in (ENTRY_ID, WORKOUT_ID, TITLE, DESCRIPTION, ACCESS):
         assert secret not in str(created.value)
         assert secret not in text
-        assert secret not in caplog.text
-    with pytest.raises(APIError) as missing:
-        client.delete_calendar_entry(ENTRY_ID)
-    missing_text = "".join(traceback.format_exception(missing.value))
+        assert secret not in logged
     assert ENTRY_ID not in str(missing.value)
     assert ENTRY_ID not in missing_text
-    assert ENTRY_ID not in caplog.text
+    assert ENTRY_ID not in logged
+    assert "/v1/task/{id}" in logged
     client.close()
     http_client.close()
 
@@ -386,6 +395,72 @@ def test_schedule_workout_without_token_is_authentication_error() -> None:
     client, http_client, _store = _client(handler, token=None)
     with pytest.raises(AuthenticationError):
         _schedule(client)
+    client.close()
+    http_client.close()
+
+
+def test_schedule_workout_keeps_title_spaces() -> None:
+    seen: dict[str, object] = {}
+    title = " Secret title "
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_ok(_record(TaskName=title)))
+
+    client, http_client, _store = _client(handler)
+    client.schedule_workout(WORKOUT_ID, START, title=title, duration=DURATION)
+    body = seen["body"]
+    assert isinstance(body, dict)
+    assert body["TaskName"] == title
+    client.close()
+    http_client.close()
+
+
+def test_calendar_writes_do_not_retry_rate_limit() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(429)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as scheduled:
+        _schedule(client)
+    assert scheduled.value.status_code == 429
+    with pytest.raises(APIError) as deleted:
+        client.delete_calendar_entry(ENTRY_ID)
+    assert deleted.value.status_code == 429
+    assert calls["count"] == 2
+    client.close()
+    http_client.close()
+
+
+def test_delete_calendar_entry_retries_once_after_rejected_token() -> None:
+    calls = {"delete": 0, "login": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "Success": True,
+                    "AccessToken": "fresh-token",
+                    "WhooshId": "whoosh-1",
+                },
+            )
+        calls["delete"] += 1
+        if calls["delete"] == 1:
+            return httpx.Response(401)
+        return httpx.Response(200, json=_ok({"id": ENTRY_ID}))
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client.login(USERNAME, CALLER_VALUE)
+    client.delete_calendar_entry(ENTRY_ID)
+    assert calls["delete"] == 2
     client.close()
     http_client.close()
 

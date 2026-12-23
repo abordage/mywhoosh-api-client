@@ -40,13 +40,13 @@ A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` w
 
 The identifier, workout id, title, description, times and `tss` are omitted from `repr`.
 
-## Errors
-
 ## Schedule
 
 `schedule_workout` places one workout on the calendar and returns the entry parsed from the create response. `workout_id` comes from `CalendarEntry.workout_id` of an existing workout entry. If that value is `None`, the entry cannot be scheduled again.
 
-`title` and `duration` are required. `start` must be a datetime with a timezone. Fractional seconds of `start` and `duration` are rounded up. The app plans a workout for a day and sets the time itself. Do not treat the returned time as a scheduled start.
+`title` and `duration` are required. `start` must be a datetime with a timezone. Fractional seconds of `start` and `duration` are rounded up. The app plans workouts by day. `start` selects the day, and its time is stored as sent.
+
+The example copies one existing workout to the same weekday one week later.
 
 ```python
 from datetime import UTC, datetime, timedelta
@@ -58,7 +58,7 @@ for entry in client.list_calendar(start, end):
         continue
     client.schedule_workout(
         entry.workout_id,
-        entry.starts_at,
+        entry.starts_at + timedelta(days=7),
         title=entry.title,
         duration=entry.ends_at - entry.starts_at,
         description=entry.description,
@@ -77,8 +77,10 @@ A missing entry raises `APIError` with `status_code` 404. After an unknown outco
 
 The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response.
 
+`httpx` writes the request address at INFO, including the entry id in a delete path. See [Activities and FIT](activities.md) for the logger setting.
+
 ## Errors
 
-A naive datetime, an invalid `duration` or `tss`, or `end` that is not after `start`, raises `ValueError`.
+An invalid argument raises `ValueError`. For `list_calendar`, that includes a naive datetime and `end` that is not after `start`.
 
 A rejected token raises `AuthenticationError`.

@@ -15,6 +15,7 @@ from mywhoosh_api_client._payload import finite_number, int_code, json_object
 CALENDAR_PATH = "/v1/task/date-range-task-list"
 CALENDAR_CREATE_PATH = "/v1/task/create"
 CALENDAR_DELETE_PATH = "/v1/task/"
+CALENDAR_SPORT_MODE = "E_Cycling"
 _CREATED_UNKNOWN = "calendar entry may have been created; list the calendar before retrying"
 _DELETED_UNKNOWN = "calendar entry may have been deleted; list the calendar before retrying"
 
@@ -33,21 +34,16 @@ _STATE_MAP = {
 
 def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
     """Return calendar entries from a list response, sorted by start then id."""
-    payload = parse_calendar_envelope(content, "calendar")
+    payload = _checked_envelope(json_object(content, "calendar"))
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ResponseError("calendar response is incomplete: data:dict_type")
     tasks = data.get("taskList")
     if not isinstance(tasks, list):
         raise ResponseError("calendar response is incomplete: data.taskList:list_type")
-    entries = [_parse_entry(item, index) for index, item in enumerate(tasks)]
+    entries = [_parse_entry(item, f"data.taskList.{index}") for index, item in enumerate(tasks)]
     entries.sort(key=lambda entry: (entry.starts_at, entry.id))
     return tuple(entries)
-
-
-def parse_calendar_envelope(content: bytes, kind: str) -> dict[str, object]:
-    """Return a successful calendar envelope or raise."""
-    return _checked_envelope(json_object(content, kind), kind)
 
 
 def parse_created_entry(content: bytes) -> CalendarEntry:
@@ -56,9 +52,9 @@ def parse_created_entry(content: bytes) -> CalendarEntry:
         payload = json_object(content, "calendar")
     except ResponseError:
         raise ResponseError(_CREATED_UNKNOWN) from None
-    payload = _checked_envelope(payload, "calendar")
+    payload = _checked_envelope(payload)
     try:
-        return _parse_entry(payload.get("data"), prefix="data")
+        return _parse_entry(payload.get("data"), "data")
     except ResponseError:
         raise ResponseError(_CREATED_UNKNOWN) from None
 
@@ -69,19 +65,19 @@ def parse_deleted_entry(content: bytes) -> None:
         payload = json_object(content, "calendar")
     except ResponseError:
         raise ResponseError(_DELETED_UNKNOWN) from None
-    _checked_envelope(payload, "calendar")
+    _checked_envelope(payload)
 
 
-def _checked_envelope(payload: dict[str, object], kind: str) -> dict[str, object]:
+def _checked_envelope(payload: dict[str, object]) -> dict[str, object]:
     code = int_code(payload)
     if code == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if payload.get("status") is False:
         if code is None:
-            raise ResponseError(f"{kind} response failed")
-        raise ResponseError(f"{kind} response failed with code {code}")
+            raise ResponseError("calendar response failed")
+        raise ResponseError(f"calendar response failed with code {code}")
     if code is not None and code != 200:
-        raise ResponseError(f"{kind} response failed with code {code}")
+        raise ResponseError(f"calendar response failed with code {code}")
     return payload
 
 
@@ -95,6 +91,7 @@ def create_workout_body(
     tss: float,
 ) -> dict[str, object]:
     """Return the full create body for one planned workout."""
+    score: int | float = int(tss) if tss.is_integer() else tss
     return {
         "TaskId": "",
         "CurDayId": "",
@@ -107,8 +104,8 @@ def create_workout_body(
         "TaskEndEpochTime": start_epoch + duration_seconds,
         "DayNo": 0,
         "MapId": 0,
-        "TSS": tss,
-        "SportMode": "",
+        "TSS": score,
+        "SportMode": CALENDAR_SPORT_MODE,
         "TotalKilometers": 0,
         "TotalElevation": 0,
     }
@@ -147,14 +144,7 @@ def _entry_id_allowed(entry_id: str) -> bool:
     return not any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in entry_id)
 
 
-def _parse_entry(
-    item: object,
-    index: int | None = None,
-    *,
-    prefix: str | None = None,
-) -> CalendarEntry:
-    if prefix is None:
-        prefix = f"data.taskList.{index}"
+def _parse_entry(item: object, prefix: str) -> CalendarEntry:
     if not isinstance(item, dict):
         raise ResponseError(f"calendar response is incomplete: {prefix}:dict_type")
     entry_id = item.get("TaskId")

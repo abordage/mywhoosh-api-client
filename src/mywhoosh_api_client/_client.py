@@ -301,9 +301,9 @@ class Client:
         ``start`` must be a datetime with a timezone. Fractional seconds of
         ``start`` and ``duration`` are rounded up. ``title`` must be a
         non-empty string. ``duration`` must be greater than zero. ``tss`` must
-        be a finite number greater than or equal to zero. The app plans a
-        workout for a day and sets the time itself. Do not treat the returned
-        time as a scheduled start.
+        be a finite number greater than or equal to zero. The app plans
+        workouts by day. ``start`` selects the day, and its time is stored as
+        sent.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
@@ -334,7 +334,7 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         _require_label("workout_id", workout_id)
-        _require_label("title", title)
+        _require_title(title)
         if description is not None and not isinstance(description, str):
             raise ValueError("description must be a string or None")
         start_epoch = _calendar_epoch("start", start)
@@ -799,9 +799,14 @@ def _calendar_epoch(name: str, value: object) -> int:
     return math.ceil(value.timestamp())
 
 
-def _require_label(name: str, value: str) -> None:
-    if value == "" or value.strip() != value:
+def _require_label(name: str, value: object) -> None:
+    if not isinstance(value, str) or value == "" or value.strip() != value:
         raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
+
+
+def _require_title(value: object) -> None:
+    if not isinstance(value, str) or value.strip() == "":
+        raise ValueError("title must be a non-empty string")
 
 
 def _require_positive_int(name: str, value: object) -> int:
