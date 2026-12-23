@@ -15,6 +15,7 @@ from mywhoosh_api_client._models import (
     CalendarEntryState,
     CalendarEntryType,
     CustomWorkout,
+    SportType,
     Workout,
 )
 from mywhoosh_api_client._payload import (
@@ -107,11 +108,13 @@ def schedule_workout_body(workout: object, start_epoch: int) -> dict[str, object
     """Check one workout and return the create body for ``start_epoch``."""
     if isinstance(workout, CalendarEntry):
         length = duration_seconds(_entry_duration(workout))
+        workout_id = workout.workout_id
     elif isinstance(workout, Workout | CustomWorkout):
         length = duration_seconds(workout.duration)
+        workout_id = workout.id
     else:
         raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
-    workout_id, title = workout.workout_id, workout.title
+    title = workout.title
     if workout_id is None:
         raise ValueError("workout_id is missing")
     if workout_id.strip() != workout_id or workout_id == "":
@@ -142,8 +145,8 @@ def _entry_duration(entry: CalendarEntry) -> timedelta:
     """Return the duration of a cycling workout entry."""
     if entry.type is not CalendarEntryType.WORKOUT:
         raise ValueError("workout must be a calendar workout entry")
-    if entry.sport_type not in {None, CALENDAR_SPORT_MODE}:
-        raise ValueError("sport_type must be E_Cycling or None")
+    if entry.sport_type not in {None, SportType.CYCLING}:
+        raise ValueError("sport_type must be cycling or None")
     if entry.ends_at is None:
         raise ValueError("ends_at is missing")
     return entry.ends_at - entry.starts_at

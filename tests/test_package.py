@@ -42,6 +42,7 @@ PUBLIC = {
     "SessionBusyError",
     "SessionStore",
     "SessionStoreError",
+    "SportType",
     "TransportError",
     "Workout",
     "WorkoutMessage",

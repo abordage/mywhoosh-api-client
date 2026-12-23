@@ -195,7 +195,7 @@ def test_create_custom_workout_sends_exact_body(monkeypatch: pytest.MonkeyPatch)
         )
     )
     assert server.posts == [expected]
-    assert created.workout_id == "1700000000"
+    assert created.id == "1700000000"
     assert created.title == TITLE
     assert created.steps == _steps()
     assert created.duration == timedelta(seconds=660)
@@ -209,8 +209,8 @@ def test_two_creates_in_one_second_get_different_ids(monkeypatch: pytest.MonkeyP
     client, http_client, _store = _client(server.handler)
     first = client.create_custom_workout(title=TITLE, steps=_steps())
     second = client.create_custom_workout(title=NEW_TITLE, steps=_steps())
-    assert first.workout_id == "1700000000"
-    assert second.workout_id == "1700000001"
+    assert first.id == "1700000000"
+    assert second.id == "1700000001"
     client.close()
     http_client.close()
 
@@ -306,7 +306,7 @@ def test_create_retries_once_after_rejected_token_with_same_id(
     )
     client.login(USERNAME, CALLER_VALUE)
     created = client.create_custom_workout(title=TITLE, steps=_steps())
-    assert created.workout_id == "1700000000"
+    assert created.id == "1700000000"
     assert calls["login"] == 2
     assert len(server.posts) == 1
     client.close()
@@ -344,7 +344,7 @@ def test_create_5xx_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
         (
             (
                 WorkoutStep(
-                    step_type=WorkoutStepType.OTHER,
+                    step_type=WorkoutStepType.UNKNOWN,
                     duration=timedelta(seconds=10),
                 ),
             ),

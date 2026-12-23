@@ -101,7 +101,7 @@ def _ok(data: object) -> dict[str, object]:
 
 def _workout(**overrides: object) -> Workout:
     payload: dict[str, object] = {
-        "workout_id": WORKOUT_ID,
+        "id": WORKOUT_ID,
         "title": TITLE,
         "description": DESCRIPTION,
         "duration": DURATION,
@@ -114,7 +114,7 @@ def _workout(**overrides: object) -> Workout:
 
 def _custom(**overrides: object) -> CustomWorkout:
     payload: dict[str, object] = {
-        "workout_id": WORKOUT_ID,
+        "id": WORKOUT_ID,
         "title": TITLE,
         "description": DESCRIPTION,
         "duration": DURATION,

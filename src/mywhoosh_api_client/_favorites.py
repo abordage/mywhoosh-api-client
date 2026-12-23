@@ -77,7 +77,7 @@ def _parse_item(item: object, index: int) -> FavoriteWorkout:
     prefix = f"data.listOfFavouriteWorkouts.{index}"
     workout_id = _workout_id(checked.get("workoutId"), f"{prefix}.workout_id")
     title = optional_text(checked.get("workoutName"), f"{prefix}.title", "favorite")
-    return FavoriteWorkout(workout_id=workout_id, title=title)
+    return FavoriteWorkout(id=workout_id, title=title)
 
 
 def _workout_id(value: object, field: str) -> str:

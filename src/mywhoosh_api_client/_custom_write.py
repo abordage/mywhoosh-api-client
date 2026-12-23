@@ -73,7 +73,7 @@ def existing_custom_ids(records: Sequence[CustomWorkoutRecord]) -> set[int]:
     """Return numeric identifiers already present in the archive."""
     found: set[int] = set()
     for item in records:
-        workout_id = item.workout.workout_id
+        workout_id = item.workout.id
         if workout_id.isdigit():
             found.add(int(workout_id))
     return found
@@ -179,7 +179,7 @@ def find_custom_record(
 ) -> dict[str, object] | None:
     """Return the original record with this identifier, if it is present."""
     for item in records:
-        if item.workout.workout_id == workout_id:
+        if item.workout.id == workout_id:
             return item.raw
     return None
 
@@ -190,7 +190,7 @@ def custom_delete_path(workout_id: str) -> str:
 
 
 def _require_step(step: WorkoutStep, index: int) -> None:
-    if step.step_type is WorkoutStepType.OTHER:
+    if step.step_type is WorkoutStepType.UNKNOWN:
         raise ValueError(f"step {index} step_type is not accepted")
     seconds = _whole_seconds(step.duration, f"step {index} duration")
     if seconds <= 0:

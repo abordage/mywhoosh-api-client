@@ -357,7 +357,7 @@ class Client:
         """Return favorite workouts in the order sent by the server.
 
         The session must contain ``whoosh_id``. An empty list is an empty tuple.
-        ``workout_id`` is a string.
+        ``id`` is a string.
 
         Returns:
             Favorite workouts.
@@ -380,7 +380,7 @@ class Client:
     def add_favorite_workout(self, workout: Workout) -> tuple[FavoriteWorkout, ...]:
         """Add one workout to favorites and return the list read back from the server.
 
-        ``workout`` must be a catalog ``Workout``. ``workout_id`` must be a
+        ``workout`` must be a catalog ``Workout``. ``workout.id`` must be a
         decimal number without leading zeros and at most 19 digits. ``title``
         must be a non-empty string. The server stores the favorite list as a
         whole. A change made in the official app between the read and the
@@ -408,7 +408,7 @@ class Client:
             favorite.
 
         Raises:
-            ValueError: ``workout`` is not a ``Workout``, ``workout_id`` is
+            ValueError: ``workout`` is not a ``Workout``, ``workout.id`` is
                 not a decimal number without leading zeros and at most 19
                 digits, or ``title`` is empty.
             AuthenticationError: The token or ``whoosh_id`` is missing, the
@@ -424,7 +424,7 @@ class Client:
         """
         if not isinstance(workout, Workout):
             raise ValueError("workout must be a Workout")
-        workout_id = workout.workout_id
+        workout_id = workout.id
         title = workout.title
         _require_workout_id(workout_id)
         _require_title(title)
@@ -1183,7 +1183,7 @@ class Client:
         sent: tuple[dict[str, object], ...],
     ) -> tuple[FavoriteWorkout, ...]:
         confirmed = self._read_favorites()
-        if {item.workout_id for item in confirmed} != {favorite_item_id(item) for item in sent}:
+        if {item.id for item in confirmed} != {favorite_item_id(item) for item in sent}:
             raise ResponseError("favorite update was not confirmed")
         return confirmed
 

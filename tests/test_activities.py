@@ -15,6 +15,7 @@ from mywhoosh_api_client import (
     ResponseError,
     Session,
     SessionBusyError,
+    SportType,
     TransportError,
 )
 from mywhoosh_api_client._activities import ACTIVITIES_PATH
@@ -122,7 +123,7 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert activity.id == ACTIVITY_ID
     assert activity.title == TITLE
     assert activity.type == "ride"
-    assert activity.sport_type == "cycling"
+    assert activity.sport_type is SportType.CYCLING
     assert activity.route_name == ROUTE
     assert activity.started_at == datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
     assert activity.created_at == datetime(2026, 12, 22, 10, 5, tzinfo=UTC)
@@ -138,10 +139,9 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert seen["authorization"] == f"Bearer {ACCESS}"
     assert seen["body"] == {"page": 1, "limit": 20, "sortDate": "DESC"}
     assert TITLE not in repr(activity)
-    assert ACTIVITY_ID not in repr(activity)
     assert ROUTE not in repr(activity)
     assert STARTED not in repr(activity)
-    assert repr(activity) == "Activity()"
+    assert repr(activity) == f"Activity(id={ACTIVITY_ID!r})"
     client.close()
     http_client.close()
 
@@ -762,6 +762,34 @@ def test_body_401_after_reauth_still_rejects_the_token() -> None:
     with pytest.raises(AuthenticationError, match="token was rejected"):
         client.list_activities()
     assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_list_activities_rejects_non_string_sport_type() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(sportType=1)]))
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="incomplete"):
+        client.list_activities()
+    client.close()
+    http_client.close()
+
+
+def test_activity_keeps_sport_type_enum() -> None:
+    activity = Activity(id=ACTIVITY_ID, sport_type=SportType.CYCLING)
+    assert activity.sport_type is SportType.CYCLING
+
+
+def test_list_activities_maps_unknown_sport_name() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(sportType="running")]))
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.sport_type is SportType.UNKNOWN
+    assert activity.type == "ride"
     client.close()
     http_client.close()
 

@@ -12,6 +12,28 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 _DURATION = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)(?:\.(\d+))?$")
 
 
+class SportType(StrEnum):
+    """Sport type: cycling, or unknown."""
+
+    CYCLING = "cycling"
+    UNKNOWN = "unknown"
+
+
+_ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
+_CALENDAR_SPORT_TYPES = {"E_Cycling": SportType.CYCLING}
+
+
+def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
+    if value is None or isinstance(value, SportType):
+        return value
+    if isinstance(value, str):
+        mapped = mapping.get(value)
+        if mapped is not None:
+            return mapped
+        return SportType.UNKNOWN
+    return value
+
+
 class LoginResult(BaseModel):
     """Successful login. Tokens stay in the session store."""
 
@@ -33,9 +55,8 @@ class _LoginResponse(BaseModel):
 class Activity(BaseModel):
     """One activity. Distance is kilometres. Duration is the server value.
 
-    The identifier, title, route, times, distance, duration and file id are
-    omitted from ``repr``. Duration is the value reported by the server and
-    may differ from the duration shown in the official app.
+    Only ``id`` is shown in ``repr``. Duration is the value reported by the
+    server and may differ from the duration shown in the official app.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -45,13 +66,18 @@ class Activity(BaseModel):
     id: str = Field(min_length=1, repr=False)
     title: str | None = Field(default=None, repr=False)
     type: str | None = None
-    sport_type: str | None = Field(default=None, alias="sportType")
+    sport_type: SportType | None = Field(default=None, alias="sportType")
     route_name: str | None = Field(default=None, alias="routeName", repr=False)
     started_at: AwareDatetime | None = Field(default=None, alias="startDatetime", repr=False)
     created_at: AwareDatetime | None = Field(default=None, alias="createdAt", repr=False)
     distance_km: float | None = Field(default=None, alias="distance", repr=False)
     duration: timedelta | None = Field(default=None, alias="rideDuration", repr=False)
     activity_file_id: str | None = Field(default=None, alias="activityFileId", repr=False)
+
+    @field_validator("sport_type", mode="before")
+    @classmethod
+    def _sport_type(cls, value: object) -> object:
+        return _map_sport_type(value, _ACTIVITY_SPORT_TYPES)
 
     @field_validator("activity_file_id", mode="before")
     @classmethod
@@ -95,7 +121,7 @@ class Activity(BaseModel):
             raise ValueError("invalid duration") from None
 
     def __repr__(self) -> str:
-        return "Activity()"
+        return f"Activity(id={self.id!r})"
 
 
 class ActivityPage(BaseModel):
@@ -135,15 +161,15 @@ class CalendarEntryState(StrEnum):
 
 
 class FavoriteWorkout(BaseModel):
-    """One favorite workout. The identifier and title are omitted from ``repr``."""
+    """One favorite workout. Only ``id`` is shown in ``repr``."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
-    workout_id: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1, repr=False)
     title: str | None = Field(default=None, repr=False)
 
     def __repr__(self) -> str:
-        return "FavoriteWorkout()"
+        return f"FavoriteWorkout(id={self.id!r})"
 
 
 class WorkoutStepType(StrEnum):
@@ -153,7 +179,7 @@ class WorkoutStepType(StrEnum):
     STEADY = "steady"
     COOL_DOWN = "cool_down"
     FREE_RIDE = "free_ride"
-    OTHER = "other"
+    UNKNOWN = "unknown"
 
 
 class WorkoutMessage(BaseModel):
@@ -316,73 +342,70 @@ class WorkoutStep(BaseModel):
 class Workout(BaseModel):
     """One catalog workout. Duration is a ``timedelta``.
 
-    The identifier, title, description, ``tss``, ``intensity_factor`` and steps
-    are omitted from ``repr``.
+    Only ``id`` and ``title`` are shown in ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
-    workout_id: str = Field(min_length=1, repr=False)
-    title: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
     description: str | None = Field(default=None, repr=False)
-    duration: timedelta
+    duration: timedelta = Field(repr=False)
     tss: float | None = Field(default=None, repr=False)
-    category: str = Field(min_length=1)
+    category: str = Field(min_length=1, repr=False)
     intensity_factor: float | None = Field(default=None, repr=False)
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
     def __repr__(self) -> str:
-        return f"Workout(duration={self.duration!r}, category={self.category!r})"
+        return f"Workout(id={self.id!r}, title={self.title!r})"
 
 
 class CustomWorkout(BaseModel):
     """One custom workout. Duration is a ``timedelta``.
 
-    The identifier, title, description, ``tss``, ``intensity_factor`` and steps
-    are omitted from ``repr``.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
-
-    workout_id: str = Field(min_length=1, repr=False)
-    title: str = Field(min_length=1, repr=False)
-    description: str | None = Field(default=None, repr=False)
-    duration: timedelta
-    tss: float | None = Field(default=None, repr=False)
-    intensity_factor: float | None = Field(default=None, repr=False)
-    steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
-
-    def __repr__(self) -> str:
-        return f"CustomWorkout(duration={self.duration!r})"
-
-
-class CalendarEntry(BaseModel):
-    """One calendar entry. Times are UTC.
-
-    The identifier, workout id, title, description, times and ``tss`` are omitted
-    from ``repr``.
+    Only ``id`` is shown in ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1, repr=False)
-    type: CalendarEntryType
-    state: CalendarEntryState
+    title: str = Field(min_length=1, repr=False)
+    description: str | None = Field(default=None, repr=False)
+    duration: timedelta = Field(repr=False)
+    tss: float | None = Field(default=None, repr=False)
+    intensity_factor: float | None = Field(default=None, repr=False)
+    steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
+
+    def __repr__(self) -> str:
+        return f"CustomWorkout(id={self.id!r})"
+
+
+class CalendarEntry(BaseModel):
+    """One calendar entry. Times are UTC.
+
+    Only ``id`` is shown in ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(min_length=1, repr=False)
+    type: CalendarEntryType = Field(repr=False)
+    state: CalendarEntryState = Field(repr=False)
     workout_id: str | None = Field(default=None, repr=False)
     title: str | None = Field(default=None, repr=False)
     description: str | None = Field(default=None, repr=False)
     starts_at: AwareDatetime = Field(repr=False)
     ends_at: AwareDatetime | None = Field(default=None, repr=False)
     tss: float | None = Field(default=None, repr=False)
-    sport_type: str | None = None
+    sport_type: SportType | None = Field(default=None, repr=False)
+
+    @field_validator("sport_type", mode="before")
+    @classmethod
+    def _sport_type(cls, value: object) -> object:
+        return _map_sport_type(value, _CALENDAR_SPORT_TYPES)
 
     def __repr__(self) -> str:
-        return (
-            "CalendarEntry("
-            f"type={self.type!r}, "
-            f"state={self.state!r}, "
-            f"sport_type={self.sport_type!r})"
-        )
+        return f"CalendarEntry(id={self.id!r})"
 
 
 class BestPower(BaseModel):

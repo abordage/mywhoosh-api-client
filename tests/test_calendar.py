@@ -16,6 +16,7 @@ from mywhoosh_api_client import (
     Client,
     ResponseError,
     Session,
+    SportType,
     TransportError,
 )
 from mywhoosh_api_client._calendar import CALENDAR_PATH
@@ -132,7 +133,7 @@ def test_list_calendar_reads_entries_in_start_order() -> None:
     assert entry.starts_at == START
     assert entry.ends_at == datetime.fromtimestamp(END_EPOCH, UTC)
     assert entry.tss == 42.0
-    assert entry.sport_type == "E_Cycling"
+    assert entry.sport_type is SportType.CYCLING
     assert seen["host"] == "service14.mywhoosh.com"
     assert seen["path"] == CALENDAR_PATH
     assert seen["method"] == "GET"
@@ -300,12 +301,8 @@ def test_repr_omits_private_calendar_fields() -> None:
     client, http_client, _store = _client(handler)
     entry = client.list_calendar(START, END)[0]
     text = repr(entry)
-    assert text == (
-        "CalendarEntry(type=<CalendarEntryType.WORKOUT: 'workout'>, "
-        "state=<CalendarEntryState.NOT_STARTED: 'not_started'>, "
-        "sport_type='E_Cycling')"
-    )
-    for secret in (ENTRY_ID, WORKOUT_ID, TITLE, DESCRIPTION, START.isoformat()):
+    assert text == f"CalendarEntry(id={ENTRY_ID!r})"
+    for secret in (WORKOUT_ID, TITLE, DESCRIPTION, START.isoformat()):
         assert secret not in text
     client.close()
     http_client.close()
@@ -491,6 +488,17 @@ def test_malformed_calendar_payload_raises_response_error(payload: object) -> No
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError):
         client.list_calendar(START, END)
+    client.close()
+    http_client.close()
+
+
+def test_list_calendar_maps_unknown_sport_name() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_body([_record(SportMode="E_Running")]))
+
+    client, http_client, _store = _client(handler)
+    entry = client.list_calendar(START, END)[0]
+    assert entry.sport_type is SportType.UNKNOWN
     client.close()
     http_client.close()
 

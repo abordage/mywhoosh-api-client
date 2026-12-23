@@ -21,7 +21,7 @@ for activity in page.activities:
 | `Activity.id` | identifier |
 | `Activity.title` | text |
 | `Activity.type` | text |
-| `Activity.sport_type` | text |
+| `Activity.sport_type` | `cycling` or `unknown` |
 | `Activity.route_name` | text |
 | `Activity.started_at` | datetime |
 | `Activity.created_at` | datetime |
@@ -33,7 +33,7 @@ for activity in page.activities:
 | `ActivityPage.total_pages` | count |
 | `ActivityPage.total_count` | count |
 
-A field the server omits is `None`; `id` and `activities` are always set.
+A field the server omits is `None`; `id` and `activities` are always set. An unknown sport name is `unknown`. `type` stays the server string.
 
 `distance_km` is kilometres. `duration` is the value reported by the server and may differ from the duration shown in the official app.
 

@@ -112,7 +112,7 @@ def test_list_workouts_reads_category_files() -> None:
     workouts = client.list_workouts()
     assert workouts == (
         Workout(
-            workout_id=WORKOUT_ID,
+            id=WORKOUT_ID,
             title=TITLE,
             description=DESCRIPTION,
             duration=timedelta(seconds=1800),
@@ -137,7 +137,7 @@ def test_list_workouts_accepts_nested_zip_url_and_optional_description() -> None
         _handler(archive, library={"data": {"MyWhooshWorkoutsZipURL": ZIP_URL}})
     )
     workouts = client.list_workouts()
-    assert workouts[0].workout_id == "7"
+    assert workouts[0].id == "7"
     assert workouts[0].description is None
     assert workouts[0].tss is None
     assert workouts[0].category == "Tempo"
@@ -147,7 +147,7 @@ def test_list_workouts_accepts_nested_zip_url_and_optional_description() -> None
 
 def test_repr_omits_private_workout_fields() -> None:
     workout = Workout(
-        workout_id=WORKOUT_ID,
+        id=WORKOUT_ID,
         title=TITLE,
         description=DESCRIPTION,
         duration=timedelta(seconds=60),
@@ -155,10 +155,10 @@ def test_repr_omits_private_workout_fields() -> None:
         category="Tempo",
     )
     text = repr(workout)
-    assert WORKOUT_ID not in text
-    assert TITLE not in text
+    assert text == f"Workout(id={WORKOUT_ID!r}, title={TITLE!r})"
     assert DESCRIPTION not in text
     assert "10" not in text
+    assert "Tempo" not in text
 
 
 def test_workout_logs_and_errors_omit_private_fields(
@@ -459,7 +459,7 @@ def test_http_500_raises_api_error() -> None:
 
 def test_user_created_workout_keeps_optional_step_defaults() -> None:
     workout = Workout(
-        workout_id=WORKOUT_ID,
+        id=WORKOUT_ID,
         title=TITLE,
         duration=timedelta(seconds=60),
         category="Tempo",
@@ -576,7 +576,7 @@ def test_catalog_rejects_zero_duration() -> None:
         parse_workout_catalog(archive)
 
 
-def test_catalog_unknown_step_type_is_other() -> None:
+def test_catalog_unknown_step_type_is_unknown() -> None:
     archive = _zip_bytes(
         [
             (
@@ -595,6 +595,6 @@ def test_catalog_unknown_step_type_is_other() -> None:
         ]
     )
     step = parse_workout_catalog(archive)[0].steps[0]
-    assert step.step_type is WorkoutStepType.OTHER
+    assert step.step_type is WorkoutStepType.UNKNOWN
     assert step.power_start is None
     assert step.power_end is None

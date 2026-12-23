@@ -34,11 +34,11 @@ The app plans a workout for a day and sets the time itself. Do not treat the tim
 | `CalendarEntry.starts_at` | datetime, UTC |
 | `CalendarEntry.ends_at` | datetime, UTC |
 | `CalendarEntry.tss` | training stress score |
-| `CalendarEntry.sport_type` | text |
+| `CalendarEntry.sport_type` | `cycling` or `unknown` |
 
-A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` when the server has no end. An unknown type or state is `unknown`. An invalid field raises `ResponseError` that names the field and does not include the value.
+A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` when the server has no end. An unknown type, state or sport is `unknown`. An invalid field raises `ResponseError` that names the field and does not include the value.
 
-The identifier, workout id, title, description, times and `tss` are omitted from `repr`.
+Only `id` is shown in `repr`.
 
 ## Schedule
 
@@ -46,7 +46,7 @@ The identifier, workout id, title, description, times and `tss` are omitted from
 
 `start` must be a datetime with a timezone. Fractional seconds of `start` and duration are rounded up. Duration must be greater than zero. The app plans workouts by day. `start` selects the day, and its time is stored as sent.
 
-A calendar entry needs `type` `workout`, `workout_id`, `title` and `ends_at`. `sport_type` must be `None` or `E_Cycling`.
+A calendar entry needs `type` `workout`, `workout_id`, `title` and `ends_at`. `sport_type` must be `None` or `cycling`.
 
 The first example places one catalog workout on a day. The title selects the workout.
 
