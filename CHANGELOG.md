@@ -5,6 +5,27 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.11.0 (2026-12-23)
+
+### Features
+
+- Add WorkoutStep constructors for the four step kinds
+  ([#51](https://github.com/abordage/mywhoosh-api-client/pull/51),
+  [`5b0b041`](https://github.com/abordage/mywhoosh-api-client/commit/5b0b0416026eea85b28d127f1444a992075baa23))
+
+- Pass a workout object to schedule_workout
+  ([#52](https://github.com/abordage/mywhoosh-api-client/pull/52),
+  [`e1ac73d`](https://github.com/abordage/mywhoosh-api-client/commit/e1ac73d16023419cf934875a3f83a85323f66ef3))
+
+- Pass a Workout to add_favorite_workout
+  ([#53](https://github.com/abordage/mywhoosh-api-client/pull/53),
+  [`6d28bb6`](https://github.com/abordage/mywhoosh-api-client/commit/6d28bb6057bc21751c6ca6c86a430a3b94c71e11))
+
+- Treat a missing calendar entry as already deleted
+  ([#54](https://github.com/abordage/mywhoosh-api-client/pull/54),
+  [`cbda439`](https://github.com/abordage/mywhoosh-api-client/commit/cbda439ae15ab0964b6e14dcfce3c9b5f96a6dd3))
+
+
 ## v0.10.0 (2026-12-23)
 
 ### Features
