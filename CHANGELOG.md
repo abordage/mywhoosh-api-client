@@ -5,6 +5,14 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.8.0 (2026-12-23)
+
+### Features
+
+- Add and remove favorite workouts ([#45](https://github.com/abordage/mywhoosh-api-client/pull/45),
+  [`f8994c4`](https://github.com/abordage/mywhoosh-api-client/commit/f8994c4512521975b395679cd49714f65ac57c8e))
+
+
 ## v0.7.0 (2026-12-23)
 
 ### Features
