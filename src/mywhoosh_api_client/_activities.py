@@ -14,35 +14,11 @@ from mywhoosh_api_client._payload import incomplete_message, int_code, json_obje
 ACTIVITIES_PATH = "/v2/rider/profile/activities"
 DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 _LOGGER = logging.getLogger("mywhoosh_api_client")
-_PUBLIC_FIELDS = {
-    "id": "id",
-    "title": "title",
-    "type": "type",
-    "sportType": "sport_type",
-    "sport_type": "sport_type",
-    "routeName": "route_name",
-    "route_name": "route_name",
-    "startDatetime": "started_at",
-    "started_at": "started_at",
-    "createdAt": "created_at",
-    "created_at": "created_at",
-    "distance": "distance_km",
-    "distance_km": "distance_km",
-    "rideDuration": "duration",
-    "duration": "duration",
-    "activityFileId": "activity_file_id",
-    "activity_file_id": "activity_file_id",
-}
-_FIELD_KEYS = {
-    "title": ("title",),
-    "type": ("type",),
-    "sport_type": ("sportType", "sport_type"),
-    "route_name": ("routeName", "route_name"),
-    "started_at": ("startDatetime", "started_at"),
-    "created_at": ("createdAt", "created_at"),
-    "distance_km": ("distance", "distance_km"),
-    "duration": ("rideDuration", "duration"),
-    "activity_file_id": ("activityFileId", "activity_file_id"),
+_FIELD_BY_KEY = {
+    key: name
+    for name, field in Activity.model_fields.items()
+    for key in (name, field.alias)
+    if key is not None
 }
 
 
@@ -115,10 +91,9 @@ def _parse_activity(item: dict[str, object], index: int) -> tuple[Activity, tupl
                 location_prefix=f"data.results.{index}",
             )
         else:
-            cleaned = dict(item)
-            for field in fields:
-                for key in _FIELD_KEYS[field]:
-                    cleaned.pop(key, None)
+            cleaned = {
+                key: value for key, value in item.items() if _FIELD_BY_KEY.get(key) not in fields
+            }
             try:
                 return Activity.model_validate(cleaned), fields
             except ValidationError as retry_exc:
@@ -137,7 +112,7 @@ def _failed_fields(exc: ValidationError) -> tuple[str, ...]:
         loc = error.get("loc", ())
         if not loc:
             return ()
-        public = _PUBLIC_FIELDS.get(str(loc[0]))
+        public = _FIELD_BY_KEY.get(str(loc[0]))
         if public is None:
             return ()
         if public not in seen:

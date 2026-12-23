@@ -84,9 +84,14 @@ from pathlib import Path
 
 activity = client.list_activities().activities[0]
 Path("activity.fit").write_bytes(client.download_fit(activity))
-file_id = activity.activity_file_id
-if file_id is not None:
-    Path("activity.fit").write_bytes(client.download_fit(file_id))
+```
+
+If the file identifier was saved earlier and the list does not need to be read again:
+
+```python
+from pathlib import Path
+
+Path("activity.fit").write_bytes(client.download_fit("saved-activity-file-id"))
 ```
 
 The method asks for a new file address on every call and does not keep that address. The file host does not receive the access token.

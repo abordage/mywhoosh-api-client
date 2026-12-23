@@ -832,6 +832,29 @@ def test_user_activity_still_rejects_invalid_optional_fields() -> None:
         Activity.model_validate({"id": ACTIVITY_ID, "distance": "12.5"})
 
 
+@pytest.mark.parametrize(
+    "field_name",
+    [name for name in Activity.model_fields if name != "id"],
+)
+def test_invalid_optional_field_from_model_becomes_none(
+    field_name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    alias = Activity.model_fields[field_name].alias
+    server_key = field_name if alias is None else alias
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(**{server_key: {}})]))
+
+    client, http_client, _store = _client(handler)
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.id == ACTIVITY_ID
+    assert getattr(activity, field_name) is None
+    assert field_name in caplog.text
+    client.close()
+    http_client.close()
+
+
 def test_invalid_optional_fields_log_once_per_page(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
