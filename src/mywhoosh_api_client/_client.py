@@ -24,6 +24,7 @@ from mywhoosh_api_client._calendar import (
     CALENDAR_CREATE_PATH,
     CALENDAR_PATH,
     calendar_entry_path,
+    missing_calendar_entry,
     parse_calendar,
     parse_created_entry,
     parse_deleted_entry,
@@ -745,9 +746,10 @@ class Client:
 
         The method deletes the entry with that id, including a completed
         entry if the server allows it. It does not check the entry state.
-        A missing entry raises ``APIError`` with ``status_code`` 404. After
-        an unknown outcome, HTTP 404 on a later delete means the entry is
-        already gone.
+        Deleting an entry that is already gone is not an error. After an
+        unknown outcome, call ``delete_calendar_entry`` again with the same
+        id. HTTP 404 that does not report a missing entry raises
+        ``APIError``.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
@@ -763,7 +765,7 @@ class Client:
             AuthenticationError: The token is missing or was rejected.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status,
-                including 404 when the entry is missing.
+                including HTTP 404 that does not mean the entry is missing.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
             ResponseError: The delete body could not be parsed.
@@ -989,7 +991,10 @@ class Client:
             json=None,
             base_url=SERVICE_BASE_URL,
             retry=RetryPolicy.NEVER,
+            accept_error=missing_calendar_entry,
         )
+        if response.status_code == 404:
+            return
         parse_deleted_entry(response.content)
 
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
@@ -1264,6 +1269,7 @@ class Client:
         rejected: frozenset[int] = frozenset(),
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
+        accept_error: Callable[[int, bytes], bool] | None = None,
     ) -> Response:
         try:
             return self._request(
@@ -1274,6 +1280,7 @@ class Client:
                 retry=retry,
                 data=data,
                 files=files,
+                accept_error=accept_error,
             )
         except APIError as exc:
             if exc.status_code == 401:
@@ -1296,6 +1303,7 @@ class Client:
         retry: RetryPolicy,
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
+        accept_error: Callable[[int, bytes], bool] | None = None,
     ) -> Response:
         """Send one request and return its status and body."""
         with self._lock:
@@ -1318,6 +1326,7 @@ class Client:
                 retry=retry,
                 data=data,
                 files=files,
+                accept_error=accept_error,
             )
         return Response(status_code=response.status_code, content=response.content)
 

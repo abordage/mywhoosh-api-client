@@ -355,13 +355,55 @@ def test_delete_calendar_entry_rejects_unsafe_id(entry_id: str) -> None:
     http_client.close()
 
 
-def test_delete_calendar_entry_missing_is_api_error_404() -> None:
+def test_delete_calendar_entry_missing_is_success() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={"status": False, "code": 404, "message": "gone"},
+        )
+
+    client, http_client, _store = _client(handler)
+    client.delete_calendar_entry(ENTRY_ID)
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"status": True, "code": 404}),
+        httpx.Response(404, json={"status": False, "code": 400}),
+        httpx.Response(404, json={"status": False}),
+        httpx.Response(404, json={"code": 404}),
+        httpx.Response(404, json={"status": False, "code": "404"}),
+        httpx.Response(404, json={"status": False, "code": 404.0}),
+        httpx.Response(404, json={"status": 0, "code": 404}),
+        httpx.Response(404, json=[{"status": False, "code": 404}]),
+        httpx.Response(404, content=b"not-json"),
+        httpx.Response(404),
+    ],
+)
+def test_delete_calendar_entry_other_404_is_api_error(response: httpx.Response) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return response
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as caught:
+        client.delete_calendar_entry(ENTRY_ID)
+    assert caught.value.status_code == 404
+    assert "gone" not in str(caught.value)
+    assert "not-json" not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_schedule_workout_missing_body_404_is_api_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"status": False, "code": 404})
 
     client, http_client, _store = _client(handler)
     with pytest.raises(APIError) as caught:
-        client.delete_calendar_entry(ENTRY_ID)
+        _schedule(client)
     assert caught.value.status_code == 404
     client.close()
     http_client.close()
@@ -398,16 +440,25 @@ def test_closed_client_rejects_calendar_writes() -> None:
 def test_calendar_write_logs_and_errors_omit_private_fields(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    calls = {"delete": 0}
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
             return httpx.Response(200, json=_ok({"TaskId": ""}))
-        return httpx.Response(404)
+        calls["delete"] += 1
+        if calls["delete"] == 1:
+            return httpx.Response(
+                404,
+                content=b'{"status":false,"code":404,"note":"secret-body"}',
+            )
+        return httpx.Response(404, content=b"secret-body")
 
     client, http_client, _store = _client(handler)
     library_log = logging.getLogger("mywhoosh_api_client")
     with caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"):
         with pytest.raises(ResponseError) as created:
             _schedule(client)
+        client.delete_calendar_entry(ENTRY_ID)
         with pytest.raises(APIError) as missing:
             client.delete_calendar_entry(ENTRY_ID)
     text = "".join(traceback.format_exception(created.value))
@@ -415,13 +466,15 @@ def test_calendar_write_logs_and_errors_omit_private_fields(
     logged = "\n".join(
         record.getMessage() for record in caplog.records if record.name.startswith(library_log.name)
     )
-    for secret in (ENTRY_ID, WORKOUT_ID, TITLE, DESCRIPTION, ACCESS):
+    for secret in (ENTRY_ID, WORKOUT_ID, TITLE, DESCRIPTION, ACCESS, "secret-body"):
         assert secret not in str(created.value)
         assert secret not in text
         assert secret not in logged
     assert ENTRY_ID not in str(missing.value)
     assert ENTRY_ID not in missing_text
     assert ENTRY_ID not in logged
+    assert "secret-body" not in str(missing.value)
+    assert "secret-body" not in missing_text
     assert "/v1/task/{id}" in logged
     client.close()
     http_client.close()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -78,6 +79,28 @@ def parse_deleted_entry(content: bytes) -> None:
     except ResponseError:
         raise ResponseError(_DELETED_UNKNOWN) from None
     checked_envelope(payload, "calendar")
+
+
+def missing_calendar_entry(status_code: int, content: bytes) -> bool:
+    """Return True when HTTP 404 means the calendar entry is already gone.
+
+    The body must be a JSON object with ``code`` 404 and ``status`` false.
+    """
+    if status_code != 404:
+        return False
+    try:
+        payload = json.loads(content)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    code = payload.get("code")
+    return (
+        isinstance(code, int)
+        and not isinstance(code, bool)
+        and code == 404
+        and payload.get("status") is False
+    )
 
 
 def schedule_workout_body(workout: object, start_epoch: int) -> dict[str, object]:

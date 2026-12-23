@@ -9,10 +9,14 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from importlib.metadata import version
+from typing import TYPE_CHECKING
 
 import httpx
 
 from mywhoosh_api_client._errors import APIError, RateLimitError, TransportError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger("mywhoosh_api_client")
 
@@ -129,6 +133,7 @@ def send(
     retry: RetryPolicy,
     data: dict[str, str] | None = None,
     files: dict[str, tuple[str, bytes, str]] | None = None,
+    accept_error: Callable[[int, bytes], bool] | None = None,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
@@ -180,6 +185,10 @@ def send(
                         retry_after=retry_after,
                     )
                 if response.status_code >= 300:
+                    if accept_error is not None and accept_error(
+                        response.status_code, response.content
+                    ):
+                        return response
                     raise APIError(
                         f"request failed with status {response.status_code}",
                         status_code=response.status_code,
