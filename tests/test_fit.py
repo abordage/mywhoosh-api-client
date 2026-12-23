@@ -70,7 +70,8 @@ def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     store: SessionStore | None = None,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     whoosh_id: str | None = WHOOSH_ID,
     token: str | None = ACCESS,
     http_client: httpx.Client | None = None,
@@ -87,7 +88,8 @@ def _client(
     client = Client(
         http_client=owned,
         session_store=session_store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
         timeout=timeout,
     )
     return client, owned, session_store
@@ -230,7 +232,7 @@ def test_missing_whoosh_id_does_not_send_a_request_or_relogin() -> None:
         calls["count"] += 1
         return httpx.Response(500)
 
-    client, http_client, _store = _client(handler, whoosh_id=None, reauth_on_401=True)
+    client, http_client, _store = _client(handler, whoosh_id=None)
     with pytest.raises(AuthenticationError, match="whoosh_id") as caught:
         client.download_fit(_activity())
     text = str(caught.value)
@@ -454,7 +456,9 @@ def test_file_host_403_is_an_api_error_without_relogin() -> None:
             return httpx.Response(200, json=_download_body())
         return httpx.Response(403)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(APIError, match="403") as caught:
@@ -688,7 +692,9 @@ def test_download_401_logs_in_again_when_reauth_is_on() -> None:
             return httpx.Response(200, json=_download_body())
         return httpx.Response(200, content=FIT)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     assert client.download_fit(_activity()) == FIT
@@ -712,7 +718,9 @@ def test_download_body_401_after_reauth_still_rejects_the_token() -> None:
             return httpx.Response(200, json=_download_body(code=401))
         return httpx.Response(200, content=FIT)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):

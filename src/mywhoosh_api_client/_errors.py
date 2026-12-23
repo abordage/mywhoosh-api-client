@@ -6,7 +6,7 @@ class MyWhooshError(Exception):
 
 
 class AuthenticationError(MyWhooshError):
-    """Login failed or the stored token was rejected."""
+    """Login failed, the stored token was rejected, or automatic login failed."""
 
 
 class DeviceTrustError(AuthenticationError):

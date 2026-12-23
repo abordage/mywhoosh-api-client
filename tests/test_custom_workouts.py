@@ -39,7 +39,8 @@ ZIP_URL = "https://cdn.example.test/custom-secret.zip"
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
@@ -48,7 +49,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 

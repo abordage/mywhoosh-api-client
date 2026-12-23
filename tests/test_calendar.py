@@ -39,7 +39,8 @@ END_EPOCH = int(START.timestamp()) + 3600
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
@@ -48,7 +49,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -411,7 +413,9 @@ def test_http_401_with_reauth_logs_in_once_more() -> None:
             return httpx.Response(401)
         return httpx.Response(200, json=_body())
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     entries = client.list_calendar(START, END)

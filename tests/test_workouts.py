@@ -40,7 +40,8 @@ CATEGORY_DIR = "Under 35 min_Category_3"
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
@@ -49,7 +50,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -319,7 +321,9 @@ def test_body_code_401_with_reauth_logs_in_once_more() -> None:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     workouts = client.list_workouts()
     assert len(workouts) == 1
@@ -408,7 +412,9 @@ def test_http_401_with_reauth_logs_in_once_more() -> None:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     workouts = client.list_workouts()
     assert len(workouts) == 1

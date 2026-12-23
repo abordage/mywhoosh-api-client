@@ -51,7 +51,8 @@ def _catalog(workout_id: str = OTHER_ID, title: str = NEW_TITLE) -> Workout:
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
     whoosh_id: str | None = WHOOSH_ID,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
@@ -61,7 +62,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -420,7 +422,9 @@ def test_add_favorite_workout_retries_once_after_rejected_token() -> None:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     workouts = client.add_favorite_workout(_catalog())
     assert [workout.workout_id for workout in workouts] == [WORKOUT_ID, OTHER_ID]

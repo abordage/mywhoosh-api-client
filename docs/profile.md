@@ -49,6 +49,6 @@ Weight and height verified by MyWhoosh for racing are not affected.
 
 If the requested fields already match, no write is sent.
 
-An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. After `TransportError` or a 5xx `APIError` it may or may not have been applied: call `get_profile()` to check.
+An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. When the client was created with `username` and `password`, it is sent once more after a rejected token, because the server did not apply the first one. After `TransportError` or a 5xx `APIError` it may or may not have been applied: call `get_profile()` to check.
 
 If the write succeeded and the confirming read failed, the method raises `ResponseError` with `profile update was sent but not confirmed`. If the confirming read succeeded and a requested field does not match, the method raises `ResponseError` with `profile update was not confirmed` and the field name.
