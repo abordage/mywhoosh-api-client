@@ -389,7 +389,7 @@ def test_duration_without_fraction_is_accepted() -> None:
 
 @pytest.mark.parametrize(
     "distance",
-    [True, "12.5", "hidden-distance"],
+    [True, "12.5", "hidden-distance", -1],
 )
 def test_invalid_distance_becomes_none_without_values(
     distance: object, caplog: pytest.LogCaptureFixture
@@ -939,8 +939,10 @@ def test_non_finite_activity_metric_becomes_none_without_values(
 
 
 def test_user_activity_still_rejects_invalid_optional_fields() -> None:
-    with pytest.raises(ValueError, match="distance"):
+    with pytest.raises(ValueError, match="metric"):
         Activity.model_validate({"id": ACTIVITY_ID, "distance": "12.5"})
+    with pytest.raises(ValueError, match="metric"):
+        Activity.model_validate({"id": ACTIVITY_ID, "distance": -1})
     with pytest.raises(ValueError, match="metric"):
         Activity.model_validate({"id": ACTIVITY_ID, "watt": -1})
     with pytest.raises(ValueError, match="metric"):

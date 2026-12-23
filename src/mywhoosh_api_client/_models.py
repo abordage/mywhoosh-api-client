@@ -1,6 +1,5 @@
 """Response models. Unknown fields do not fail validation."""
 
-import math
 import re
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -95,22 +94,7 @@ class Activity(BaseModel):
             return None
         return value
 
-    @field_validator("distance_km", mode="before")
-    @classmethod
-    def _distance_km(cls, value: object) -> float | None:
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            raise ValueError("invalid distance")
-        try:
-            number = float(value)
-        except OverflowError:
-            raise ValueError("invalid distance") from None
-        if not math.isfinite(number):
-            raise ValueError("invalid distance")
-        return number
-
-    @field_validator("average_power_watts", "elevation_m", mode="before")
+    @field_validator("distance_km", "average_power_watts", "elevation_m", mode="before")
     @classmethod
     def _metric(cls, value: object) -> float | None:
         return _activity_metric(value, zero_as_none=False)
