@@ -81,86 +81,49 @@ def parse_deleted_entry(content: bytes) -> None:
 
 
 def schedule_workout_body(workout: object, start_epoch: int) -> dict[str, object]:
-    """Return the create body for one scheduled workout."""
-    workout_id, title, duration, description, tss = _schedule_fields(workout)
-    if workout_id == "" or workout_id.strip() != workout_id:
-        raise ValueError("workout_id must be a non-empty string without surrounding spaces")
-    if title.strip() == "":
-        raise ValueError("title must be a non-empty string")
-    if description is not None and not isinstance(description, str):
-        raise ValueError("description must be a string or None")
-    return create_workout_body(
-        workout_id,
-        start_epoch,
-        title=title,
-        duration_seconds=duration_seconds(duration),
-        description=description,
-        tss=require_tss(tss),
-    )
-
-
-def _schedule_fields(
-    workout: object,
-) -> tuple[str, str, timedelta, str | None, float]:
+    """Check one workout and return the create body for ``start_epoch``."""
     if isinstance(workout, CalendarEntry):
-        if workout.type is not CalendarEntryType.WORKOUT:
-            raise ValueError("workout must be a calendar workout entry")
-        if workout.workout_id is None or workout.workout_id == "":
-            raise ValueError("workout_id is missing")
-        if workout.title is None or workout.title.strip() == "":
-            raise ValueError("title must be a non-empty string")
-        if workout.ends_at is None:
-            raise ValueError("ends_at is missing")
-        if workout.sport_type is not None and workout.sport_type != CALENDAR_SPORT_MODE:
-            raise ValueError("sport_type must be E_Cycling or None")
-        tss = 0.0 if workout.tss is None else workout.tss
-        return (
-            workout.workout_id,
-            workout.title,
-            workout.ends_at - workout.starts_at,
-            workout.description,
-            tss,
-        )
-    if isinstance(workout, Workout | CustomWorkout):
-        tss = 0.0 if workout.tss is None else workout.tss
-        return (
-            workout.workout_id,
-            workout.title,
-            workout.duration,
-            workout.description,
-            tss,
-        )
-    raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
-
-
-def create_workout_body(
-    workout_id: str,
-    start_epoch: int,
-    *,
-    title: str,
-    duration_seconds: int,
-    description: str | None,
-    tss: float,
-) -> dict[str, object]:
-    """Return the full create body for one planned workout."""
-    score: int | float = int(tss) if tss.is_integer() else tss
+        length = duration_seconds(_entry_duration(workout))
+    elif isinstance(workout, Workout | CustomWorkout):
+        length = duration_seconds(workout.duration)
+    else:
+        raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
+    workout_id, title = workout.workout_id, workout.title
+    if workout_id is None:
+        raise ValueError("workout_id is missing")
+    if workout_id.strip() != workout_id or workout_id == "":
+        raise ValueError("workout_id must be a non-empty string without surrounding spaces")
+    if title is None or title.strip() == "":
+        raise ValueError("title must be a non-empty string")
+    score = require_tss(0 if workout.tss is None else workout.tss)
     return {
         "TaskId": "",
         "CurDayId": "",
         "TaskType": "E_Simple_Workout",
         "TaskTypeId": workout_id,
         "TaskName": title,
-        "TaskDescription": "" if description is None else description,
+        "TaskDescription": workout.description or "",
         "TaskState": "E_NotStarted",
         "TaskStartedTimeEpoc": start_epoch,
-        "TaskEndEpochTime": start_epoch + duration_seconds,
+        "TaskEndEpochTime": start_epoch + length,
         "DayNo": 0,
         "MapId": 0,
-        "TSS": score,
+        "TSS": int(score) if score.is_integer() else score,
         "SportMode": CALENDAR_SPORT_MODE,
         "TotalKilometers": 0,
         "TotalElevation": 0,
     }
+
+
+def _entry_duration(entry: CalendarEntry) -> timedelta:
+    """Return the duration of a cycling workout entry."""
+    if entry.type is not CalendarEntryType.WORKOUT:
+        raise ValueError("workout must be a calendar workout entry")
+    if entry.sport_type not in {None, CALENDAR_SPORT_MODE}:
+        raise ValueError("sport_type must be E_Cycling or None")
+    if entry.ends_at is None:
+        raise ValueError("ends_at is missing")
+    return entry.ends_at - entry.starts_at
 
 
 def duration_seconds(duration: object) -> int:
