@@ -421,6 +421,18 @@ def test_http_401_with_reauth_logs_in_once_more() -> None:
     http_client.close()
 
 
+def test_list_calendar_missing_body_404_is_api_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"status": False, "code": 404})
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as caught:
+        client.list_calendar(START, END)
+    assert caught.value.status_code == 404
+    client.close()
+    http_client.close()
+
+
 def test_list_calendar_retries_503_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     sleeps: list[float] = []
     calls = {"count": 0}

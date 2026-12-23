@@ -83,7 +83,7 @@ The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5
 
 `delete_calendar_entry` deletes one entry by id. It does not check the entry state. It deletes a completed entry if the server allows it.
 
-A missing entry raises `APIError` with `status_code` 404. After an unknown outcome, HTTP 404 on a later delete means the entry is already gone.
+A missing entry is not an error when the server returns HTTP 404 with a JSON object, `code` 404 and `status` false. Any other HTTP 404 raises `APIError`.
 
 The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response.
 
