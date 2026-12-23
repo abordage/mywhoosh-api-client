@@ -325,8 +325,8 @@ class Client:
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
 
-        The library does not cache the catalog. The download is about 1.52 MB.
-        An application can keep the result.
+        The library does not cache the catalog. The download is about 1.5 MB.
+        Keep the result if you need it more than once.
 
         Returns:
             Catalog workouts.

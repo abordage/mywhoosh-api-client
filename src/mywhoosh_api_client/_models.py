@@ -146,7 +146,7 @@ class FavoriteWorkout(BaseModel):
 
 
 class Workout(BaseModel):
-    """One catalog workout. Duration is ``time`` in seconds.
+    """One catalog workout. Duration is a ``timedelta``.
 
     The identifier, title, description and ``tss`` are omitted from ``repr``.
     """

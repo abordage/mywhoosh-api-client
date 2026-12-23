@@ -192,7 +192,6 @@ def test_workout_logs_and_errors_omit_private_fields(
                 ("Workouts/Categories/Tempo_Category_11/c.json", _record(id=1)),
             ]
         ),
-        _zip_bytes([("Workouts/Categories/Tempo/b.json", _record())]),
         _zip_bytes([("Workouts/Categories/Tempo_Category_11/b.json", _record(tss=-1))]),
         _zip_bytes([("Workouts/Categories/Tempo_Category_11/b.json", _record(tss="x"))]),
     ],
@@ -202,10 +201,168 @@ def test_invalid_catalog_archive_raises_response_error(archive: bytes) -> None:
         parse_workout_catalog(archive)
 
 
+def test_list_workouts_accepts_a_folder_without_category_suffix() -> None:
+    archive = _zip_bytes([("Workouts/Categories/Tempo/b.json", _record())])
+    workouts = parse_workout_catalog(archive)
+    assert workouts[0].category == "Tempo"
+
+
+def test_empty_catalog_archive_raises_response_error() -> None:
+    archive = _zip_bytes([])
+    with pytest.raises(ResponseError, match="library archive has no workouts"):
+        parse_workout_catalog(archive)
+
+
+def test_catalog_rejects_too_many_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_FILES", 1)
+    with pytest.raises(ResponseError, match="too many files"):
+        parse_workout_catalog(_zip_bytes())
+
+
+def test_catalog_rejects_a_member_that_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_MEMBER_BYTES", 8)
+    with pytest.raises(ResponseError, match="member is too large"):
+        parse_workout_catalog(_zip_bytes())
+
+
+def test_catalog_rejects_contents_that_are_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_UNCOMPRESSED_BYTES", 16)
+    archive = _zip_bytes(
+        [
+            ("Workouts/Categories/Tempo_Category_11/a.json", _record(id=1)),
+            ("Workouts/Categories/Tempo_Category_11/b.json", _record(id=2)),
+        ]
+    )
+    with pytest.raises(ResponseError, match="contents are too large"):
+        parse_workout_catalog(archive)
+
+
+def test_damaged_compressed_catalog_raises_response_error() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            f"Workouts/Categories/{CATEGORY_DIR}/a.json",
+            json.dumps(_record()),
+        )
+    payload = bytearray(buffer.getvalue())
+    name = f"Workouts/Categories/{CATEGORY_DIR}/a.json".encode()
+    start = payload.find(name) + len(name)
+    payload[start] ^= 0xFF
+    with pytest.raises(ResponseError):
+        parse_workout_catalog(bytes(payload))
+
+
+def test_truncated_catalog_archive_raises_response_error() -> None:
+    with pytest.raises(ResponseError):
+        parse_workout_catalog(_zip_bytes()[:-20])
+
+
+def test_huge_catalog_time_raises_response_error() -> None:
+    archive = _zip_bytes([("Workouts/Categories/Tempo_Category_11/b.json", _record(time=10**15))])
+    with pytest.raises(ResponseError, match="duration"):
+        parse_workout_catalog(archive)
+
+
+def test_catalog_json_integer_digit_limit_raises_response_error() -> None:
+    raw = b'{"id": 1, "name": "x", "time": ' + b"1" * 5000 + b"}"
+    archive = _zip_bytes(extra=[("Workouts/Categories/Tempo_Category_11/b.json", raw)], records=[])
+    with pytest.raises(ResponseError):
+        parse_workout_catalog(archive)
+
+
 def test_missing_zip_url_raises_response_error() -> None:
     client, http_client, _store = _client(_handler(library={"SecretForeignKey": "nope"}))
     with pytest.raises(ResponseError, match="MyWhooshWorkoutsZipURL"):
         client.list_workouts()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_401_rejects_the_token() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": False, "code": 401})
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_workouts()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_401_with_reauth_logs_in_once_more() -> None:
+    calls = {"login": 0, "list": 0}
+    archive = _zip_bytes()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "Success": True,
+                    "AccessToken": ACCESS,
+                    "WhooshId": WHOOSH_ID,
+                },
+            )
+        if request.url.path == LIBRARY_PATH:
+            calls["list"] += 1
+            if calls["list"] == 1:
+                return httpx.Response(200, json={"status": False, "code": 401})
+            return httpx.Response(200, json={"MyWhooshWorkoutsZipURL": ZIP_URL})
+        if str(request.url) == ZIP_URL:
+            return httpx.Response(200, content=archive)
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client.login(USERNAME, CALLER_VALUE)
+    workouts = client.list_workouts()
+    assert len(workouts) == 1
+    assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_zip_request_omits_cookies() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LIBRARY_PATH:
+            return httpx.Response(200, json={"MyWhooshWorkoutsZipURL": ZIP_URL})
+        seen["cookie"] = request.headers.get("Cookie")
+        seen["authorization"] = request.headers.get("Authorization")
+        return httpx.Response(200, content=_zip_bytes())
+
+    http_client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        cookies={"sid": "abc"},
+    )
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
+    client = Client(http_client=http_client, session_store=store)
+    assert len(client.list_workouts()) == 1
+    assert seen["cookie"] is None
+    assert seen["authorization"] is None
+    assert dict(http_client.cookies) == {"sid": "abc"}
+    client.close()
+    http_client.close()
+
+
+def test_zip_redirect_is_not_followed() -> None:
+    calls = {"zip": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LIBRARY_PATH:
+            return httpx.Response(200, json={"MyWhooshWorkoutsZipURL": ZIP_URL})
+        calls["zip"] += 1
+        return httpx.Response(302, headers={"Location": "https://cdn.example.test/other.zip"})
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError, match="302"):
+        client.list_workouts()
+    assert calls["zip"] == 1
     client.close()
     http_client.close()
 

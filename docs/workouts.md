@@ -20,7 +20,7 @@ The request address contains `whoosh_id`. The library log does not write that ad
 
 ## Catalog
 
-`list_workouts` returns the ready-made workouts. The library does not cache the catalog. The download is about 1.52 MB. An application can keep the result.
+`list_workouts` returns the ready-made workouts. The library does not cache the catalog. The download is about 1.5 MB. Keep the result if you need it more than once.
 
 ```python
 favorites = {item.workout_id: item for item in client.list_favorite_workouts()}
@@ -30,6 +30,8 @@ for workout in client.list_workouts():
 ```
 
 A favorite can be placed on a day with `schedule_workout`. `tss` is the catalog value. The app may write a slightly different TSS to the calendar. `schedule_workout` does not accept `tss=None`.
+
+The second example places one workout on the calendar: the first favorite that has `tss`. Each run adds a new record.
 
 ```python
 from datetime import UTC, datetime
@@ -55,8 +57,10 @@ for workout in client.list_workouts():
 | `Workout.workout_id` | workout identifier, string |
 | `Workout.title` | text |
 | `Workout.description` | text |
-| `Workout.duration` | `time` in seconds |
+| `Workout.duration` | `timedelta` |
 | `Workout.tss` | catalog training stress score, or `None` |
 | `Workout.category` | category name |
 
-A missing or empty description is `None`. A missing `tss` is `None`. Zero is kept. The catalog ZIP address is not written to the library log. `httpx` at INFO writes request URLs.
+A missing or empty description is `None`. A missing `tss` is `None`. Zero is kept.
+
+The catalog ZIP address is not written to the library log. `httpx` at INFO writes request URLs.
