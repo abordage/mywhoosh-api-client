@@ -1,6 +1,6 @@
 [project]
 name = "mywhoosh-api-client"
-version = "0.11.0"
+version = "0.12.0"
 description = "Unofficial Python client for a MyWhoosh account."
 keywords = ["mywhoosh", "cycling", "indoor-cycling", "api-client", "unofficial"]
 readme = "README.md"
