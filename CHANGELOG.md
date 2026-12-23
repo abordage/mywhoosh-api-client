@@ -5,6 +5,23 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.6.0 (2026-12-23)
+
+### Documentation
+
+- Tighten the pull request template ([#39](https://github.com/abordage/mywhoosh-api-client/pull/39),
+  [`06acd71`](https://github.com/abordage/mywhoosh-api-client/commit/06acd71cf5392dd135137dc1a501501fc05b9d82))
+
+### Features
+
+- List calendar entries ([#38](https://github.com/abordage/mywhoosh-api-client/pull/38),
+  [`6e09684`](https://github.com/abordage/mywhoosh-api-client/commit/6e09684af739977fa22f7dcf6bd1c96e83c4cfb5))
+
+- Schedule and delete calendar workouts
+  ([#40](https://github.com/abordage/mywhoosh-api-client/pull/40),
+  [`f4a6e9d`](https://github.com/abordage/mywhoosh-api-client/commit/f4a6e9d9fc49c9b18e51dad1de682101bdcbcbb1))
+
+
 ## v0.5.0 (2026-12-22)
 
 ### Bug Fixes
