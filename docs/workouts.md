@@ -147,45 +147,33 @@ The signed ZIP address is not written to the library log. `httpx` at INFO writes
 
 ### Create
 
+Build steps with `WorkoutStep.warm_up`, `WorkoutStep.steady`, `WorkoutStep.cool_down` and `WorkoutStep.free_ride`. `steady` takes one `power` value. To repeat an interval, multiply a list of steps. Power and duration limits are checked by `create_custom_workout`, before the request.
+
 ```python
 from datetime import timedelta
 
-from mywhoosh_api_client import WorkoutMessage, WorkoutStep, WorkoutStepType
+from mywhoosh_api_client import WorkoutMessage, WorkoutStep
 
+interval = [
+    WorkoutStep.steady(timedelta(minutes=4), power=1.05, cadence_rpm=95),
+    WorkoutStep.steady(timedelta(minutes=2), power=0.55),
+]
 created = client.create_custom_workout(
-    title="Sweet spot",
-    description="Sweet spot",
-    steps=(
-        WorkoutStep(
-            step_type=WorkoutStepType.WARM_UP,
-            duration=timedelta(seconds=300),
+    title="VO2max 5x4",
+    description="Five intervals of four minutes",
+    steps=[
+        WorkoutStep.warm_up(
+            timedelta(minutes=10),
             power_start=0.5,
-            power_end=0.7,
+            power_end=0.75,
+            messages=[
+                WorkoutMessage(text="Spin easily", offset=timedelta(seconds=10)),
+            ],
         ),
-        WorkoutStep(
-            step_type=WorkoutStepType.STEADY,
-            duration=timedelta(seconds=120),
-            power_start=0.8,
-            power_end=0.8,
-            cadence_rpm=90,
-            messages=(
-                WorkoutMessage(
-                    text="Hold a steady cadence",
-                    offset=timedelta(seconds=10),
-                ),
-            ),
-        ),
-        WorkoutStep(
-            step_type=WorkoutStepType.FREE_RIDE,
-            duration=timedelta(seconds=60),
-        ),
-        WorkoutStep(
-            step_type=WorkoutStepType.COOL_DOWN,
-            duration=timedelta(seconds=180),
-            power_start=0.6,
-            power_end=0.4,
-        ),
-    ),
+        *interval * 5,
+        WorkoutStep.free_ride(timedelta(minutes=5)),
+        WorkoutStep.cool_down(timedelta(minutes=5), power_start=0.6, power_end=0.4),
+    ],
 )
 ```
 
@@ -194,11 +182,11 @@ created = client.create_custom_workout(
 Take the steps from `list_custom_workouts`, replace one with `model_copy`, and send the whole set.
 
 ```python
-workout = next(item for item in client.list_custom_workouts() if item.title == "Sweet spot")
+workout = next(item for item in client.list_custom_workouts() if item.title == "VO2max 5x4")
 steps = list(workout.steps)
-steps[1] = steps[1].model_copy(update={"power_start": 0.9, "power_end": 0.9})
+steps[1] = steps[1].model_copy(update={"power_start": 1.1, "power_end": 1.1})
 client.update_custom_workout(workout.workout_id, steps=steps)
-client.update_custom_workout(workout.workout_id, title="Sweet spot 90")
+client.update_custom_workout(workout.workout_id, title="VO2max 5x4 hard")
 ```
 
 ### Delete
