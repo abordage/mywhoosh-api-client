@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
@@ -30,7 +31,27 @@ from mywhoosh_api_client._calendar import (
     parse_deleted_entry,
     require_tss,
 )
-from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_archive, parse_custom_list
+from mywhoosh_api_client._custom import (
+    CUSTOM_PATH,
+    custom_workout_from_record,
+    parse_custom_list,
+    parse_custom_records,
+)
+from mywhoosh_api_client._custom_write import (
+    CUSTOM_WRITE_PATH,
+    apply_custom_update,
+    build_custom_workout,
+    custom_delete_path,
+    custom_write_body,
+    existing_custom_ids,
+    find_custom_record,
+    next_custom_workout_id,
+    parse_custom_write,
+    require_custom_description,
+    require_custom_steps,
+    require_custom_title,
+    sent_custom_workout,
+)
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
@@ -38,6 +59,7 @@ from mywhoosh_api_client._errors import (
     ResponseError,
     TokenRejectedError,
     TransportError,
+    WorkoutNotFoundError,
 )
 from mywhoosh_api_client._favorites import (
     FAVORITE_FILE_NAME,
@@ -62,6 +84,7 @@ from mywhoosh_api_client._models import (
     LoginResult,
     Profile,
     Workout,
+    WorkoutStep,
 )
 from mywhoosh_api_client._payload import json_object
 from mywhoosh_api_client._profile import (
@@ -82,7 +105,7 @@ from mywhoosh_api_client._transport import (
 from mywhoosh_api_client._workouts import LIBRARY_PATH, parse_library_zip_url, parse_workout_catalog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
@@ -156,6 +179,7 @@ class Client:
         self._user_agent_prefix = user_agent_prefix
         self._reauth_on_401 = reauth_on_401
         self._credentials: tuple[str, str] | None = None
+        self._issued_custom_ids: set[int] = set()
 
     def __repr__(self) -> str:
         return "Client()"
@@ -178,6 +202,7 @@ class Client:
                 return
             self._closed = True
             self._credentials = None
+            self._issued_custom_ids.clear()
             if self._owns_http_client:
                 self._http.close()
 
@@ -381,7 +406,7 @@ class Client:
                 update was not confirmed.
             SessionStoreError: The session could not be read or written.
         """
-        _require_favorite_id(workout_id)
+        _require_workout_id(workout_id)
         _require_title(title)
         with self._lock:
             self._require_ready(token=True)
@@ -428,7 +453,7 @@ class Client:
                 update was not confirmed.
             SessionStoreError: The session could not be read or written.
         """
-        _require_favorite_id(workout_id)
+        _require_workout_id(workout_id)
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._remove_favorite_workout(workout_id))
@@ -456,6 +481,185 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(self._read_workouts)
+
+    def create_custom_workout(
+        self,
+        *,
+        title: str,
+        steps: Sequence[WorkoutStep],
+        description: str | None = None,
+    ) -> CustomWorkout:
+        """Create one custom workout and return it in the form that was sent.
+
+        The list is read first. The identifier is the current Unix time in
+        seconds, or the next unused value. This client remembers identifiers
+        it has already issued, so two calls in the same second do not share
+        one identifier. The write is not confirmed by a later read: the list
+        can lag by several seconds.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
+        operation is sent once more after a rejected token, using the same
+        identifier. After ``TransportError`` or a 5xx ``APIError`` the
+        outcome is unknown: call ``list_custom_workouts`` after a few
+        seconds. A blind retry of ``create_custom_workout`` creates a second
+        workout.
+
+        Args:
+            title: Workout title.
+            steps: Workout steps. At least one step is required.
+            description: Optional workout description.
+
+        Returns:
+            The workout as it was sent.
+
+        Raises:
+            ValueError: An argument is invalid.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The custom workout body or the ZIP archive could
+                not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        require_custom_title(title)
+        checked_steps = require_custom_steps(steps)
+        checked_description = require_custom_description(description)
+        with self._lock:
+            self._require_ready(token=True)
+            issued: int | None = None
+
+            def operation() -> CustomWorkout:
+                nonlocal issued
+                records = self._read_custom_records()
+                if issued is None:
+                    issued = next_custom_workout_id(
+                        existing_custom_ids(records),
+                        self._issued_custom_ids,
+                        int(time.time()),
+                    )
+                    self._issued_custom_ids.add(issued)
+                workout = build_custom_workout(
+                    issued,
+                    title=title,
+                    description=checked_description,
+                    steps=checked_steps,
+                )
+                self._write_custom_workout(workout)
+                return sent_custom_workout(workout)
+
+            return self._with_reauth(operation)
+
+    def update_custom_workout(
+        self,
+        workout_id: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        steps: Sequence[WorkoutStep] | None = None,
+    ) -> CustomWorkout:
+        """Change one custom workout and return it in the form that was sent.
+
+        ``None`` leaves a field unchanged. ``description=""`` clears the
+        description. At least one of ``title``, ``description`` or ``steps``
+        must be given. Unknown fields and other values go back as they came.
+        ``SportsModeType`` is removed from the workout object. Without
+        ``steps``, the steps, intensity factor, TSS, duration and step count
+        stay unchanged. New steps replace the old steps as a whole.
+
+        The list can lag by several seconds. Right after
+        ``create_custom_workout`` the workout may still be missing, and this
+        method then raises ``WorkoutNotFoundError`` without sending a write.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
+        operation is sent once more after a rejected token, starting from the
+        read. After ``TransportError`` or a 5xx ``APIError`` the outcome is
+        unknown: call ``list_custom_workouts`` after a few seconds.
+
+        Args:
+            workout_id: Custom workout identifier.
+            title: New title, or ``None`` to leave it unchanged.
+            description: New description, ``""`` to clear it, or ``None`` to
+                leave it unchanged.
+            steps: New steps, or ``None`` to leave them unchanged.
+
+        Returns:
+            The workout as it was sent.
+
+        Raises:
+            ValueError: An argument is invalid, or no field was given.
+            WorkoutNotFoundError: The workout is not in the current list.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The custom workout body or the ZIP archive could
+                not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        _require_workout_id(workout_id)
+        if title is None and description is None and steps is None:
+            raise ValueError("title, description or steps must be given")
+        checked_title = None if title is None else require_custom_title(title)
+        checked_description = require_custom_description(description)
+        checked_steps = None if steps is None else require_custom_steps(steps)
+        with self._lock:
+            self._require_ready(token=True)
+
+            def operation() -> CustomWorkout:
+                records = self._read_custom_records()
+                original = find_custom_record(records, workout_id)
+                if original is None:
+                    raise WorkoutNotFoundError("custom workout was not found")
+                workout = apply_custom_update(
+                    original,
+                    title=checked_title,
+                    description=checked_description,
+                    steps=checked_steps,
+                )
+                self._write_custom_workout(workout)
+                return sent_custom_workout(workout)
+
+            return self._with_reauth(operation)
+
+    def delete_custom_workout(self, workout_id: str) -> None:
+        """Delete one custom workout by id.
+
+        The method does not read the list first. A missing workout is not an
+        error: the server accepts that delete.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
+        once more after a rejected token, because the server did not apply
+        the first one. After ``TransportError`` or a 5xx ``APIError`` the
+        outcome is unknown: call ``list_custom_workouts`` after a few
+        seconds.
+
+        Args:
+            workout_id: Custom workout identifier.
+
+        Raises:
+            ValueError: ``workout_id`` is not a decimal number without leading
+                zeros and at most 19 digits.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 on the write.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The delete body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        _require_workout_id(workout_id)
+        path = custom_delete_path(workout_id)
+        with self._lock:
+            self._require_ready(token=True)
+            self._with_reauth(lambda: self._delete_custom_workout(path))
 
     def list_custom_workouts(self) -> tuple[CustomWorkout, ...]:
         """Return custom workouts of the logged-in account.
@@ -950,6 +1154,9 @@ class Client:
         return parse_workout_catalog(payload)
 
     def _read_custom_workouts(self) -> tuple[CustomWorkout, ...]:
+        return tuple(custom_workout_from_record(item) for item in self._read_custom_records())
+
+    def _read_custom_records(self) -> tuple[dict[str, object], ...]:
         response = self._authorized_request(
             "GET",
             CUSTOM_PATH,
@@ -966,7 +1173,27 @@ class Client:
             timeout=self._timeout,
             user_agent_prefix=self._user_agent_prefix,
         )
-        return parse_custom_archive(payload, count)
+        return parse_custom_records(payload, count)
+
+    def _write_custom_workout(self, workout: dict[str, object]) -> None:
+        response = self._authorized_request(
+            "POST",
+            CUSTOM_WRITE_PATH,
+            json=custom_write_body(workout),
+            base_url=COACHING_BASE_URL,
+            retry=RetryPolicy.NEVER,
+        )
+        parse_custom_write(response.content)
+
+    def _delete_custom_workout(self, path: str) -> None:
+        response = self._authorized_request(
+            "DELETE",
+            path,
+            json=None,
+            base_url=COACHING_BASE_URL,
+            retry=RetryPolicy.NEVER,
+        )
+        parse_custom_write(response.content)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -1116,7 +1343,7 @@ def _require_title(value: object) -> None:
         raise ValueError("title must be a non-empty string")
 
 
-def _require_favorite_id(value: object) -> None:
+def _require_workout_id(value: object) -> None:
     if (
         not isinstance(value, str)
         or not value.isascii()

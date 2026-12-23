@@ -13,6 +13,7 @@ from mywhoosh_api_client import (
     SessionBusyError,
     SessionStoreError,
     TransportError,
+    WorkoutNotFoundError,
 )
 
 PUBLIC = {
@@ -44,6 +45,7 @@ PUBLIC = {
     "TransportError",
     "Workout",
     "WorkoutMessage",
+    "WorkoutNotFoundError",
     "WorkoutStep",
     "WorkoutStepType",
     "__version__",
@@ -85,3 +87,4 @@ def test_errors_share_one_base() -> None:
     assert issubclass(RateLimitError, APIError)
     assert issubclass(TransportError, MyWhooshError)
     assert issubclass(ResponseError, MyWhooshError)
+    assert issubclass(WorkoutNotFoundError, MyWhooshError)
