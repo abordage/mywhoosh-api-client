@@ -99,6 +99,7 @@ from mywhoosh_api_client._session import MemorySessionStore, Session, SessionSto
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
     RetryPolicy,
+    _sleep,
     send,
     validate_user_agent_prefix,
 )
@@ -114,6 +115,7 @@ FAVORITE_BASE_URL = "https://service20.mywhoosh.com"
 COACHING_BASE_URL = "https://coaching.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
+_CUSTOM_ARCHIVE_WAITS = (0.5, 1.0, 2.0, 4.0)
 _MISSING_WHOOSH_ID = (
     "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
@@ -494,8 +496,9 @@ class Client:
         The list is read first. The identifier is the current Unix time in
         seconds, or the next unused value. This client remembers identifiers
         it has already issued, so two calls in the same second do not share
-        one identifier. The write is not confirmed by a later read: the list
-        can lag by several seconds.
+        one identifier. The write is not confirmed by a later read. After a
+        write the archive is rebuilt, and a later read waits for it for up
+        to several seconds.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
@@ -571,9 +574,10 @@ class Client:
         ``steps``, the steps, intensity factor, TSS, duration and step count
         stay unchanged. New steps replace the old steps as a whole.
 
-        The list can lag by several seconds. Right after
-        ``create_custom_workout`` the workout may still be missing, and this
-        method then raises ``WorkoutNotFoundError`` without sending a write.
+        After a write the archive is rebuilt, and this read waits for it for
+        up to several seconds. Right after ``create_custom_workout`` the
+        workout may still be missing, and this method then raises
+        ``WorkoutNotFoundError`` without sending a write.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
@@ -668,7 +672,9 @@ class Client:
         """Return custom workouts of the logged-in account.
 
         An empty list is an empty tuple. The ZIP is not downloaded when the
-        server reports a count of zero.
+        server reports a count of zero. After a write the archive is rebuilt.
+        If the archive download returns HTTP 404, the list is read again and
+        the new archive is downloaded. The wait is up to several seconds.
 
         Returns:
             Custom workouts.
@@ -1160,23 +1166,31 @@ class Client:
         return tuple(item.workout for item in self._read_custom_records())
 
     def _read_custom_records(self) -> tuple[CustomWorkoutRecord, ...]:
-        response = self._authorized_request(
-            "GET",
-            CUSTOM_PATH,
-            json=None,
-            base_url=COACHING_BASE_URL,
-            retry=RetryPolicy.READ,
-        )
-        count, url = parse_custom_list(response.content)
-        if count == 0 or url is None:
-            return ()
-        payload = download_file(
-            self._http,
-            url,
-            timeout=self._timeout,
-            user_agent_prefix=self._user_agent_prefix,
-        )
-        return parse_custom_records(payload, count)
+        for attempt in range(len(_CUSTOM_ARCHIVE_WAITS) + 1):
+            response = self._authorized_request(
+                "GET",
+                CUSTOM_PATH,
+                json=None,
+                base_url=COACHING_BASE_URL,
+                retry=RetryPolicy.READ,
+            )
+            count, url = parse_custom_list(response.content)
+            if count == 0 or url is None:
+                return ()
+            try:
+                payload = download_file(
+                    self._http,
+                    url,
+                    timeout=self._timeout,
+                    user_agent_prefix=self._user_agent_prefix,
+                )
+            except APIError as exc:
+                if exc.status_code != 404 or attempt == len(_CUSTOM_ARCHIVE_WAITS):
+                    raise
+                _sleep(_CUSTOM_ARCHIVE_WAITS[attempt])
+                continue
+            return parse_custom_records(payload, count)
+        raise AssertionError("custom archive retry loop ended without a result")
 
     def _write_custom_workout(self, workout: dict[str, object]) -> None:
         response = self._authorized_request(

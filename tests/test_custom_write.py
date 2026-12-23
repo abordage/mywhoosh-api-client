@@ -550,6 +550,47 @@ def test_surrogate_text_raises_before_request() -> None:
     http_client.close()
 
 
+def test_update_posts_once_after_missing_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
+    server = _Server()
+    zip_calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ZIP_URL:
+            zip_calls["count"] += 1
+            if zip_calls["count"] == 1:
+                return httpx.Response(404)
+        return server.handler(request)
+
+    client, http_client, _store = _client(handler)
+    client.update_custom_workout(WORKOUT_ID, title=NEW_TITLE)
+    assert len(server.posts) == 1
+    assert zip_calls["count"] == 2
+    client.close()
+    http_client.close()
+
+
+def test_create_does_not_post_when_archive_stays_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._client.time.time", lambda: 1_700_000_000)
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
+    server = _Server(records=[_record()])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ZIP_URL:
+            return httpx.Response(404)
+        return server.handler(request)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as caught:
+        client.create_custom_workout(title=TITLE, steps=_steps())
+    assert caught.value.status_code == 404
+    assert server.posts == []
+    client.close()
+    http_client.close()
+
+
 def test_invalid_workout_id_raises_before_request() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("request must not be sent")
