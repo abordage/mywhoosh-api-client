@@ -31,14 +31,14 @@ _FILE_URL_ERROR = "file URL is not allowed"
 _NUMBER_LABEL = re.compile(r"^(?:[0-9]+|0x[0-9a-f]*)$")
 
 
-def download_fit_file(
+def download_file(
     http: httpx.Client,
     url: str,
     *,
     timeout: httpx.Timeout | float,
     user_agent_prefix: str | None = None,
 ) -> bytes:
-    """GET one FIT file and return its bytes. The URL is not logged."""
+    """GET one file and return its bytes. The URL is not logged."""
     target = _allowed_file_url(url)
     timeout_value = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
     headers = {
@@ -72,7 +72,6 @@ def download_fit_file(
             logger.debug("file request failed: %s", type(exc).__name__)
         else:
             if payload is not None:
-                check_fit(payload)
                 return payload
             retryable = status_code == 429 or status_code == 503
             if not (retryable and attempt < MAX_ATTEMPTS):
@@ -102,6 +101,24 @@ def download_fit_file(
             continue
         raise TransportError(failure)
     raise TransportError("request failed")
+
+
+def download_fit_file(
+    http: httpx.Client,
+    url: str,
+    *,
+    timeout: httpx.Timeout | float,
+    user_agent_prefix: str | None = None,
+) -> bytes:
+    """GET one FIT file and return its bytes. The URL is not logged."""
+    payload = download_file(
+        http,
+        url,
+        timeout=timeout,
+        user_agent_prefix=user_agent_prefix,
+    )
+    check_fit(payload)
+    return payload
 
 
 def _allowed_file_url(url: str) -> httpx.URL:

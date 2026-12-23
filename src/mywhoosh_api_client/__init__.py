@@ -27,6 +27,7 @@ from mywhoosh_api_client._models import (
     PowerPassport,
     Profile,
     ProfileTotals,
+    Workout,
 )
 from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
 
@@ -56,6 +57,7 @@ __all__ = [
     "SessionStore",
     "SessionStoreError",
     "TransportError",
+    "Workout",
     "__version__",
 ]
 

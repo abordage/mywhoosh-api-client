@@ -41,6 +41,7 @@ PUBLIC = {
     "SessionStore",
     "SessionStoreError",
     "TransportError",
+    "Workout",
     "__version__",
 }
 
