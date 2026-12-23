@@ -17,6 +17,9 @@ from mywhoosh_api_client import (
     Session,
     TransportError,
     Workout,
+    WorkoutMessage,
+    WorkoutStep,
+    WorkoutStepType,
 )
 from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._session import MemorySessionStore
@@ -214,19 +217,19 @@ def test_empty_catalog_archive_raises_response_error() -> None:
 
 
 def test_catalog_rejects_too_many_files(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_FILES", 1)
+    monkeypatch.setattr("mywhoosh_api_client._zip.MAX_ZIP_FILES", 1)
     with pytest.raises(ResponseError, match="too many files"):
         parse_workout_catalog(_zip_bytes())
 
 
 def test_catalog_rejects_a_member_that_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_MEMBER_BYTES", 8)
+    monkeypatch.setattr("mywhoosh_api_client._zip.MAX_ZIP_MEMBER_BYTES", 8)
     with pytest.raises(ResponseError, match="member is too large"):
         parse_workout_catalog(_zip_bytes())
 
 
 def test_catalog_rejects_contents_that_are_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("mywhoosh_api_client._workouts.MAX_ZIP_UNCOMPRESSED_BYTES", 16)
+    monkeypatch.setattr("mywhoosh_api_client._zip.MAX_ZIP_UNCOMPRESSED_BYTES", 16)
     archive = _zip_bytes(
         [
             ("Workouts/Categories/Tempo_Category_11/a.json", _record(id=1)),
@@ -446,3 +449,146 @@ def test_http_500_raises_api_error() -> None:
     assert caught.value.status_code == 500
     client.close()
     http_client.close()
+
+
+def test_user_created_workout_keeps_optional_step_defaults() -> None:
+    workout = Workout(
+        workout_id=WORKOUT_ID,
+        title=TITLE,
+        duration=timedelta(seconds=60),
+        category="Tempo",
+    )
+    assert workout.intensity_factor is None
+    assert workout.steps == ()
+
+
+def test_catalog_parses_steps_from_tmap_when_array_is_empty() -> None:
+    archive = _zip_bytes(
+        [
+            (
+                "Workouts/Categories/Tempo_Category_11/b.json",
+                _record(
+                    IF=0.75,
+                    WorkoutStepsArray=[],
+                    WorkoutStepsTMap=[
+                        {
+                            "Id": 2,
+                            "StepType": "E_Normal",
+                            "Time": 60,
+                            "Power": 0.8,
+                            "Rpm": 0,
+                            "WorkoutMessage": [{"message": "hold", "time": 5}],
+                        },
+                        {
+                            "Id": 1,
+                            "StepType": "E_WarmUp",
+                            "Time": 30,
+                            "StartPower": 0.4,
+                            "EndPower": 0.6,
+                            "Rpm": 90,
+                        },
+                    ],
+                ),
+            )
+        ]
+    )
+    workout = parse_workout_catalog(archive)[0]
+    assert workout.intensity_factor == 0.75
+    assert workout.steps == (
+        WorkoutStep(
+            step_type=WorkoutStepType.WARM_UP,
+            duration=timedelta(seconds=30),
+            power_start=0.4,
+            power_end=0.6,
+            cadence_rpm=90,
+        ),
+        WorkoutStep(
+            step_type=WorkoutStepType.STEADY,
+            duration=timedelta(seconds=60),
+            power_start=0.8,
+            power_end=0.8,
+            cadence_rpm=None,
+            messages=(WorkoutMessage(text="hold", offset=timedelta(seconds=5)),),
+        ),
+    )
+
+
+def test_catalog_orders_workout_steps_by_numeric_id() -> None:
+    archive = _zip_bytes(
+        [
+            (
+                "Workouts/Categories/Tempo_Category_11/b.json",
+                _record(
+                    WorkoutSteps={
+                        "10": {
+                            "Id": 10,
+                            "StepType": "E_CoolDown",
+                            "Time": 20,
+                            "StartPower": 0.5,
+                            "EndPower": 0.3,
+                        },
+                        "2": {
+                            "Id": 2,
+                            "StepType": "E_FreeRide",
+                            "Time": 15,
+                            "Power": 0,
+                        },
+                    }
+                ),
+            )
+        ]
+    )
+    steps = parse_workout_catalog(archive)[0].steps
+    assert [step.step_type for step in steps] == [
+        WorkoutStepType.FREE_RIDE,
+        WorkoutStepType.COOL_DOWN,
+    ]
+    assert steps[0].power_start is None
+    assert steps[0].power_end is None
+
+
+def test_catalog_archive_skips_unrelated_large_and_damaged_files() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "Workouts/Categories/Tempo_Category_11/b.json",
+            json.dumps(_record()),
+        )
+        archive.writestr("Workouts/other.bin", b"x" * 32)
+        archive.writestr("Workouts/broken.bin", b"yyyy")
+    payload = bytearray(buffer.getvalue())
+    name = b"Workouts/broken.bin"
+    start = payload.find(name) + len(name)
+    payload[start] ^= 0xFF
+    workouts = parse_workout_catalog(bytes(payload))
+    assert len(workouts) == 1
+
+
+def test_catalog_rejects_zero_duration() -> None:
+    archive = _zip_bytes([("Workouts/Categories/Tempo_Category_11/b.json", _record(Time=0))])
+    with pytest.raises(ResponseError, match="duration"):
+        parse_workout_catalog(archive)
+
+
+def test_catalog_unknown_step_type_is_other() -> None:
+    archive = _zip_bytes(
+        [
+            (
+                "Workouts/Categories/Tempo_Category_11/b.json",
+                _record(
+                    WorkoutStepsArray=[
+                        {
+                            "Id": 1,
+                            "StepType": "E_Future",
+                            "Time": 10,
+                            "Power": 0.9,
+                        }
+                    ]
+                ),
+            )
+        ]
+    )
+    step = parse_workout_catalog(archive)[0].steps[0]
+    assert step.step_type is WorkoutStepType.OTHER
+    assert step.power_start is None
+    assert step.power_end is None

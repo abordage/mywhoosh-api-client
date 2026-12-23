@@ -72,7 +72,58 @@ for workout in client.list_workouts():
 | `Workout.duration` | `timedelta` |
 | `Workout.tss` | catalog training stress score, or `None` |
 | `Workout.category` | category name |
+| `Workout.intensity_factor` | catalog intensity factor, or `None` |
+| `Workout.steps` | workout steps |
 
 A missing or empty description is `None`. A missing `tss` is `None`. Zero is kept.
 
 The catalog ZIP address is not written to the library log. `httpx` at INFO writes request URLs.
+
+## Steps
+
+`list_workouts` and `list_custom_workouts` fill `steps`. Power values are fractions of FTP: `0.75` means 75 percent of FTP. Convert a fraction to watts with `get_profile`:
+
+```python
+profile = client.get_profile()
+workout = client.list_workouts()[0]
+if profile.ftp_watts is not None:
+    for step in workout.steps:
+        if step.power_start is not None:
+            print(step.power_start * profile.ftp_watts)
+```
+
+| Field | Meaning |
+| --- | --- |
+| `WorkoutStep.step_type` | `warm_up`, `steady`, `cool_down`, `free_ride`, or `other` |
+| `WorkoutStep.duration` | `timedelta` |
+| `WorkoutStep.power_start` | FTP fraction at the start, or `None` |
+| `WorkoutStep.power_end` | FTP fraction at the end, or `None` |
+| `WorkoutStep.cadence_rpm` | cadence, or `None` when the value is missing or zero |
+| `WorkoutStep.messages` | step messages |
+| `WorkoutMessage.text` | text |
+| `WorkoutMessage.offset` | `timedelta` from the start of the step |
+
+A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `other` with both powers as `None`. An empty message is skipped. `offset` can be negative or longer than the step. The library returns that value as sent.
+
+## Custom workouts
+
+`list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded.
+
+```python
+for workout in client.list_custom_workouts():
+    print(workout.workout_id, workout.title, workout.duration, workout.tss)
+```
+
+| Field | Meaning |
+| --- | --- |
+| `CustomWorkout.workout_id` | workout identifier, string |
+| `CustomWorkout.title` | text |
+| `CustomWorkout.description` | text |
+| `CustomWorkout.duration` | `timedelta` |
+| `CustomWorkout.tss` | training stress score, or `None` |
+| `CustomWorkout.intensity_factor` | intensity factor, or `None` |
+| `CustomWorkout.steps` | workout steps |
+
+A missing or empty description is `None`. A missing `tss` or intensity factor is `None`. Duration zero is kept: an unfinished custom workout does not hide the rest of the list.
+
+The signed ZIP address is not written to the library log. `httpx` at INFO writes request URLs, including that signed address.

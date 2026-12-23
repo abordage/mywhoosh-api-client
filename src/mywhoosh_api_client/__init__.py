@@ -21,6 +21,7 @@ from mywhoosh_api_client._models import (
     CalendarEntry,
     CalendarEntryState,
     CalendarEntryType,
+    CustomWorkout,
     FavoriteWorkout,
     Gender,
     LoginResult,
@@ -28,6 +29,9 @@ from mywhoosh_api_client._models import (
     Profile,
     ProfileTotals,
     Workout,
+    WorkoutMessage,
+    WorkoutStep,
+    WorkoutStepType,
 )
 from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
 
@@ -41,6 +45,7 @@ __all__ = [
     "CalendarEntryState",
     "CalendarEntryType",
     "Client",
+    "CustomWorkout",
     "DeviceTrustError",
     "FavoriteWorkout",
     "FileSessionStore",
@@ -58,6 +63,9 @@ __all__ = [
     "SessionStoreError",
     "TransportError",
     "Workout",
+    "WorkoutMessage",
+    "WorkoutStep",
+    "WorkoutStepType",
     "__version__",
 ]
 

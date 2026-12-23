@@ -25,8 +25,8 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 | Operation | Retries |
 | --- | --- |
 | `login` | HTTP 429 only, up to 3 attempts |
-| `list_activities`, `iter_activities`, `list_calendar`, `list_favorite_workouts`, `list_workouts`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
-| `download_fit` address request, FIT file download and catalog ZIP download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
+| `list_activities`, `iter_activities`, `list_calendar`, `list_favorite_workouts`, `list_workouts`, `list_custom_workouts`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
+| `download_fit` address request, FIT file download, catalog ZIP download and custom workout ZIP download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | Profile update | An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. |
 | `schedule_workout`, `delete_calendar_entry` | A write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. After an unknown outcome, read the calendar before retrying. |
 | `add_favorite_workout`, `remove_favorite_workout` | A write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` the whole operation is sent once more after a rejected token, starting from the read. After an unknown outcome, call `list_favorite_workouts` before retrying. |

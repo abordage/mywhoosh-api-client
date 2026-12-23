@@ -21,7 +21,12 @@ MAX_ATTEMPTS = 3
 MAX_RETRY_WAIT_SECONDS = 60.0
 BACKOFF_BASE_SECONDS = 0.5
 ALLOWED_HOSTS = frozenset(
-    {"services.mywhoosh.com", "service14.mywhoosh.com", "service20.mywhoosh.com"}
+    {
+        "services.mywhoosh.com",
+        "service14.mywhoosh.com",
+        "service20.mywhoosh.com",
+        "coaching.mywhoosh.com",
+    }
 )
 
 
