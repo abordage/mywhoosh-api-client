@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
-Python client for a MyWhoosh account: activities, FIT files and profile.
+Python client for a MyWhoosh account: activities, FIT files, profile and calendar.
 
 This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
@@ -56,6 +56,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `download_fit` | Returns the original FIT bytes | No |
 | `get_profile` | Returns the account profile | No |
 | `update_profile` | Writes FTP, weight or height | Yes |
+| `list_calendar` | Returns calendar entries in a period | No |
 
 ## Reference
 
@@ -63,10 +64,8 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Configuration](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/configuration.md)
 - [Activities and FIT](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md)
 - [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md)
+- [Calendar](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/calendar.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
-- [Security](https://github.com/abordage/mywhoosh-api-client/blob/main/SECURITY.md)
-- [Contributing](https://github.com/abordage/mywhoosh-api-client/blob/main/CONTRIBUTING.md)
-- [Changelog](https://github.com/abordage/mywhoosh-api-client/blob/main/CHANGELOG.md)
 
 ## Credits
 

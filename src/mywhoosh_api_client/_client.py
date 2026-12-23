@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+import math
 import threading
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Self, TypeVar
 
 import httpx
 
 from mywhoosh_api_client._activities import (
-    ACTIVITIES_BASE_URL,
     ACTIVITIES_PATH,
     DOWNLOAD_PATH,
     parse_activities,
     parse_download_url,
 )
+from mywhoosh_api_client._calendar import CALENDAR_PATH, parse_calendar
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
@@ -27,7 +29,7 @@ from mywhoosh_api_client._errors import (
 )
 from mywhoosh_api_client._file import download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
-from mywhoosh_api_client._models import Activity, ActivityPage, LoginResult, Profile
+from mywhoosh_api_client._models import Activity, ActivityPage, CalendarEntry, LoginResult, Profile
 from mywhoosh_api_client._payload import json_object
 from mywhoosh_api_client._profile import (
     PROFILE_ACTION,
@@ -50,6 +52,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
+SERVICE_BASE_URL = "https://service14.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
@@ -236,6 +239,42 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._read_activities(page, limit))
+
+    def list_calendar(self, start: datetime, end: datetime) -> tuple[CalendarEntry, ...]:
+        """Return calendar entries whose start is in ``[start, end)``.
+
+        ``start`` is included and ``end`` is excluded. Both values must be
+        datetimes with a timezone. Fractional seconds are rounded up. The
+        server selects entries by start time, so an entry that began before
+        ``start`` is omitted even if it is still in progress. Results are
+        sorted by ``starts_at``, then by ``id``. Times are UTC.
+
+        Args:
+            start: Inclusive start of the period.
+            end: Exclusive end of the period.
+
+        Returns:
+            Calendar entries in the period.
+
+        Raises:
+            ValueError: ``start`` or ``end`` is naive, or ``end`` is not after
+                ``start``.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The calendar body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        start_epoch = _calendar_epoch("start", start)
+        end_epoch = _calendar_epoch("end", end)
+        if end.timestamp() <= start.timestamp():
+            raise ValueError("end must be after start")
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(lambda: self._read_calendar(start_epoch, end_epoch))
 
     def download_fit(self, activity: Activity) -> bytes:
         """Download the original FIT file of one activity.
@@ -425,12 +464,22 @@ class Client:
         )
         return LoginResult(whoosh_id=whoosh_id)
 
+    def _read_calendar(self, start_epoch: int, end_epoch: int) -> tuple[CalendarEntry, ...]:
+        response = self._authorized_request(
+            "GET",
+            f"{CALENDAR_PATH}?startDate={start_epoch}&endDate={end_epoch}",
+            json=None,
+            base_url=SERVICE_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_calendar(response.content)
+
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
         response = self._authorized_request(
             "POST",
             ACTIVITIES_PATH,
             json={"page": page, "limit": limit, "sortDate": "DESC"},
-            base_url=ACTIVITIES_BASE_URL,
+            base_url=SERVICE_BASE_URL,
             retry=RetryPolicy.READ,
         )
         return parse_activities(response.content)
@@ -502,7 +551,7 @@ class Client:
             "POST",
             DOWNLOAD_PATH,
             json={"key": whoosh_id, "fileId": file_id},
-            base_url=ACTIVITIES_BASE_URL,
+            base_url=SERVICE_BASE_URL,
             retry=RetryPolicy.READ,
         )
         url = parse_download_url(response.content)
@@ -610,6 +659,14 @@ class Client:
                 retry=retry,
             )
         return Response(status_code=response.status_code, content=response.content)
+
+
+def _calendar_epoch(name: str, value: object) -> int:
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise ValueError(f"{name} must be a datetime with a timezone")
+    if value.tzinfo.utcoffset(value) is None:
+        raise ValueError(f"{name} must be a datetime with a timezone")
+    return math.ceil(value.timestamp())
 
 
 def _require_label(name: str, value: str) -> None:

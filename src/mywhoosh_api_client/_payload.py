@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import TYPE_CHECKING
 
 from mywhoosh_api_client._errors import ResponseError
@@ -53,3 +54,16 @@ def int_code(payload: dict[str, object]) -> int | None:
     if isinstance(code, int) and not isinstance(code, bool):
         return code
     return None
+
+
+def finite_number(value: object) -> float | None:
+    """Return a finite non-negative number, or ``None`` if the value is unusable."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number

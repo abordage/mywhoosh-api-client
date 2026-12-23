@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import math
 import sys
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import BestPower, Gender, PowerPassport, Profile, ProfileTotals
+from mywhoosh_api_client._payload import finite_number
 
 PROFILE_PATH = "/http-service/v1/player/player-data"
 PROFILE_ACTION = 1052
@@ -94,14 +94,8 @@ def _missing(container: dict[str, object], key: str) -> bool:
 
 
 def _number(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ResponseError(f"profile response is incomplete: {name}")
-    number: float | None = None
-    try:
-        number = float(value)
-    except OverflowError:
-        number = None
-    if number is None or not math.isfinite(number) or number < 0:
+    number = finite_number(value)
+    if number is None:
         raise ResponseError(f"profile response is incomplete: {name}")
     return number
 
