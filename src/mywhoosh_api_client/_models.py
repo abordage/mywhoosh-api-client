@@ -2,9 +2,10 @@
 
 import math
 import re
+from collections.abc import Sequence
 from datetime import date, timedelta
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -170,6 +171,18 @@ class WorkoutMessage(BaseModel):
         return f"WorkoutMessage(offset={self.offset!r})"
 
 
+def _step_messages(messages: object) -> tuple[WorkoutMessage, ...]:
+    """Return messages as a tuple or raise ``ValueError``."""
+    if isinstance(messages, str | bytes) or not isinstance(messages, Sequence):
+        raise ValueError("messages must be a sequence of workout messages")
+    checked: list[WorkoutMessage] = []
+    for item in messages:
+        if not isinstance(item, WorkoutMessage):
+            raise ValueError("messages must be a sequence of workout messages")
+        checked.append(item)
+    return tuple(checked)
+
+
 class WorkoutStep(BaseModel):
     """One workout step. Power values are fractions of FTP.
 
@@ -193,6 +206,110 @@ class WorkoutStep(BaseModel):
             f"power_start={self.power_start!r}, "
             f"power_end={self.power_end!r}, "
             f"cadence_rpm={self.cadence_rpm!r})"
+        )
+
+    @classmethod
+    def warm_up(
+        cls,
+        duration: timedelta,
+        *,
+        power_start: float,
+        power_end: float,
+        cadence_rpm: int | None = None,
+        messages: Sequence[WorkoutMessage] = (),
+    ) -> Self:
+        """Return a warm-up step.
+
+        Args:
+            duration: Step length.
+            power_start: Starting power as a fraction of FTP.
+            power_end: Ending power as a fraction of FTP.
+            cadence_rpm: Optional cadence in revolutions per minute.
+            messages: Optional step messages.
+        """
+        return cls(
+            step_type=WorkoutStepType.WARM_UP,
+            duration=duration,
+            power_start=power_start,
+            power_end=power_end,
+            cadence_rpm=cadence_rpm,
+            messages=_step_messages(messages),
+        )
+
+    @classmethod
+    def steady(
+        cls,
+        duration: timedelta,
+        *,
+        power: float,
+        cadence_rpm: int | None = None,
+        messages: Sequence[WorkoutMessage] = (),
+    ) -> Self:
+        """Return a steady step with one power value.
+
+        Args:
+            duration: Step length.
+            power: Power as a fraction of FTP.
+            cadence_rpm: Optional cadence in revolutions per minute.
+            messages: Optional step messages.
+        """
+        return cls(
+            step_type=WorkoutStepType.STEADY,
+            duration=duration,
+            power_start=power,
+            power_end=power,
+            cadence_rpm=cadence_rpm,
+            messages=_step_messages(messages),
+        )
+
+    @classmethod
+    def cool_down(
+        cls,
+        duration: timedelta,
+        *,
+        power_start: float,
+        power_end: float,
+        cadence_rpm: int | None = None,
+        messages: Sequence[WorkoutMessage] = (),
+    ) -> Self:
+        """Return a cool-down step.
+
+        Args:
+            duration: Step length.
+            power_start: Starting power as a fraction of FTP.
+            power_end: Ending power as a fraction of FTP.
+            cadence_rpm: Optional cadence in revolutions per minute.
+            messages: Optional step messages.
+        """
+        return cls(
+            step_type=WorkoutStepType.COOL_DOWN,
+            duration=duration,
+            power_start=power_start,
+            power_end=power_end,
+            cadence_rpm=cadence_rpm,
+            messages=_step_messages(messages),
+        )
+
+    @classmethod
+    def free_ride(
+        cls,
+        duration: timedelta,
+        *,
+        cadence_rpm: int | None = None,
+        messages: Sequence[WorkoutMessage] = (),
+    ) -> Self:
+        """Return a free-ride step.
+
+        Args:
+            duration: Step length.
+            cadence_rpm: Optional cadence in revolutions per minute.
+            messages: Optional step messages.
+        """
+        return cls(
+            step_type=WorkoutStepType.FREE_RIDE,
+            duration=duration,
+            cadence_rpm=cadence_rpm,
+            messages=_step_messages(messages),
         )
 
 
