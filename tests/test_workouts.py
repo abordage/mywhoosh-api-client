@@ -156,6 +156,7 @@ def test_repr_omits_private_workout_fields() -> None:
     )
     text = repr(workout)
     assert text == f"Workout(id={WORKOUT_ID!r}, title={TITLE!r})"
+    assert str(workout) == f"id={WORKOUT_ID!r} title={TITLE!r}"
     assert DESCRIPTION not in text
     assert "10" not in text
     assert "Tempo" not in text

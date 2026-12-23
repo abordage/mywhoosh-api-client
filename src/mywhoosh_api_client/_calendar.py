@@ -44,6 +44,9 @@ _STATE_MAP = {
     "E_NotStarted": CalendarEntryState.NOT_STARTED,
     "E_Completed": CalendarEntryState.COMPLETED,
 }
+_SPORT_MAP = {
+    CALENDAR_SPORT_MODE: SportType.CYCLING,
+}
 
 
 def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
@@ -199,7 +202,7 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
     starts_at = _required_time(item.get("TaskStartedTimeEpoc"), f"{prefix}.starts_at")
     ends_at = _optional_end(item.get("TaskEndEpochTime"), f"{prefix}.ends_at")
     tss = optional_number(item.get("TSS"), f"{prefix}.tss", "calendar")
-    sport_type = optional_text(item.get("SportMode"), f"{prefix}.sport_type", "calendar")
+    sport_type = _sport_type(item.get("SportMode"), prefix)
     return CalendarEntry(
         id=entry_id,
         type=entry_type,
@@ -212,6 +215,16 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
         tss=tss,
         sport_type=sport_type,
     )
+
+
+def _sport_type(value: object, prefix: str) -> SportType | None:
+    name = optional_text(value, f"{prefix}.sport_type", "calendar")
+    if name is None:
+        return None
+    mapped = _SPORT_MAP.get(name)
+    if mapped is not None:
+        return mapped
+    return SportType.UNKNOWN
 
 
 def _map_enum(value: object, mapping: dict[str, _EnumT], unknown: _EnumT) -> _EnumT:

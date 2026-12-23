@@ -20,12 +20,13 @@ class SportType(StrEnum):
 
 
 _ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
-_CALENDAR_SPORT_TYPES = {"E_Cycling": SportType.CYCLING}
 
 
 def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
     if value is None or isinstance(value, SportType):
         return value
+    if value == "":
+        return None
     if isinstance(value, str):
         mapped = mapping.get(value)
         if mapped is not None:
@@ -63,10 +64,10 @@ class Activity(BaseModel):
         frozen=True, extra="ignore", populate_by_name=True
     )
 
-    id: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1)
     title: str | None = Field(default=None, repr=False)
-    type: str | None = None
-    sport_type: SportType | None = Field(default=None, alias="sportType")
+    type: str | None = Field(default=None, repr=False)
+    sport_type: SportType | None = Field(default=None, alias="sportType", repr=False)
     route_name: str | None = Field(default=None, alias="routeName", repr=False)
     started_at: AwareDatetime | None = Field(default=None, alias="startDatetime", repr=False)
     created_at: AwareDatetime | None = Field(default=None, alias="createdAt", repr=False)
@@ -120,9 +121,6 @@ class Activity(BaseModel):
         except OverflowError:
             raise ValueError("invalid duration") from None
 
-    def __repr__(self) -> str:
-        return f"Activity(id={self.id!r})"
-
 
 class ActivityPage(BaseModel):
     """One page of activities. Page counters are absent when the server omitted them."""
@@ -165,11 +163,8 @@ class FavoriteWorkout(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
-    id: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1)
     title: str | None = Field(default=None, repr=False)
-
-    def __repr__(self) -> str:
-        return f"FavoriteWorkout(id={self.id!r})"
 
 
 class WorkoutStepType(StrEnum):
@@ -356,9 +351,6 @@ class Workout(BaseModel):
     intensity_factor: float | None = Field(default=None, repr=False)
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
-    def __repr__(self) -> str:
-        return f"Workout(id={self.id!r}, title={self.title!r})"
-
 
 class CustomWorkout(BaseModel):
     """One custom workout. Duration is a ``timedelta``.
@@ -368,16 +360,13 @@ class CustomWorkout(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
-    id: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1)
     title: str = Field(min_length=1, repr=False)
     description: str | None = Field(default=None, repr=False)
     duration: timedelta = Field(repr=False)
     tss: float | None = Field(default=None, repr=False)
     intensity_factor: float | None = Field(default=None, repr=False)
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
-
-    def __repr__(self) -> str:
-        return f"CustomWorkout(id={self.id!r})"
 
 
 class CalendarEntry(BaseModel):
@@ -388,7 +377,7 @@ class CalendarEntry(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
-    id: str = Field(min_length=1, repr=False)
+    id: str = Field(min_length=1)
     type: CalendarEntryType = Field(repr=False)
     state: CalendarEntryState = Field(repr=False)
     workout_id: str | None = Field(default=None, repr=False)
@@ -398,14 +387,6 @@ class CalendarEntry(BaseModel):
     ends_at: AwareDatetime | None = Field(default=None, repr=False)
     tss: float | None = Field(default=None, repr=False)
     sport_type: SportType | None = Field(default=None, repr=False)
-
-    @field_validator("sport_type", mode="before")
-    @classmethod
-    def _sport_type(cls, value: object) -> object:
-        return _map_sport_type(value, _CALENDAR_SPORT_TYPES)
-
-    def __repr__(self) -> str:
-        return f"CalendarEntry(id={self.id!r})"
 
 
 class BestPower(BaseModel):

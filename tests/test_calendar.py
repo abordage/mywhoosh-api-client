@@ -302,6 +302,7 @@ def test_repr_omits_private_calendar_fields() -> None:
     entry = client.list_calendar(START, END)[0]
     text = repr(entry)
     assert text == f"CalendarEntry(id={ENTRY_ID!r})"
+    assert str(entry) == f"id={ENTRY_ID!r}"
     for secret in (WORKOUT_ID, TITLE, DESCRIPTION, START.isoformat()):
         assert secret not in text
     client.close()
@@ -488,6 +489,28 @@ def test_malformed_calendar_payload_raises_response_error(payload: object) -> No
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError):
         client.list_calendar(START, END)
+    client.close()
+    http_client.close()
+
+
+def test_calendar_json_roundtrip_keeps_sport_type() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_body())
+
+    client, http_client, _store = _client(handler)
+    entry = client.list_calendar(START, END)[0]
+    assert CalendarEntry.model_validate_json(entry.model_dump_json()) == entry
+    client.close()
+    http_client.close()
+
+
+def test_list_calendar_treats_empty_sport_mode_as_missing() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_body([_record(SportMode="")]))
+
+    client, http_client, _store = _client(handler)
+    entry = client.list_calendar(START, END)[0]
+    assert entry.sport_type is None
     client.close()
     http_client.close()
 

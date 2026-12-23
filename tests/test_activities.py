@@ -142,6 +142,7 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert ROUTE not in repr(activity)
     assert STARTED not in repr(activity)
     assert repr(activity) == f"Activity(id={ACTIVITY_ID!r})"
+    assert str(activity) == f"id={ACTIVITY_ID!r}"
     client.close()
     http_client.close()
 
@@ -780,6 +781,22 @@ def test_list_activities_rejects_non_string_sport_type() -> None:
 def test_activity_keeps_sport_type_enum() -> None:
     activity = Activity(id=ACTIVITY_ID, sport_type=SportType.CYCLING)
     assert activity.sport_type is SportType.CYCLING
+
+
+def test_activity_json_roundtrip_keeps_sport_type() -> None:
+    activity = Activity(id=ACTIVITY_ID, type="ride", sport_type=SportType.CYCLING)
+    assert Activity.model_validate_json(activity.model_dump_json()) == activity
+
+
+def test_list_activities_treats_empty_sport_type_as_missing() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_page([_record(sportType="")]))
+
+    client, http_client, _store = _client(handler)
+    activity = client.list_activities().activities[0]
+    assert activity.sport_type is None
+    client.close()
+    http_client.close()
 
 
 def test_list_activities_maps_unknown_sport_name() -> None:
