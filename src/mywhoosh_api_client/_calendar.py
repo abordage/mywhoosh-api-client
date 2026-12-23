@@ -14,8 +14,8 @@ from mywhoosh_api_client._payload import (
     checked_envelope,
     finite_number,
     json_object,
+    optional_number,
     optional_text,
-    optional_tss,
 )
 
 CALENDAR_PATH = "/v1/task/date-range-task-list"
@@ -150,7 +150,7 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
     description = optional_text(item.get("TaskDescription"), f"{prefix}.description", "calendar")
     starts_at = _required_time(item.get("TaskStartedTimeEpoc"), f"{prefix}.starts_at")
     ends_at = _optional_end(item.get("TaskEndEpochTime"), f"{prefix}.ends_at")
-    tss = optional_tss(item.get("TSS"), f"{prefix}.tss", "calendar")
+    tss = optional_number(item.get("TSS"), f"{prefix}.tss", "calendar")
     sport_type = optional_text(item.get("SportMode"), f"{prefix}.sport_type", "calendar")
     return CalendarEntry(
         id=entry_id,

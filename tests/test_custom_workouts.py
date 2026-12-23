@@ -357,6 +357,12 @@ def test_custom_zip_limits_use_shared_reader(monkeypatch: pytest.MonkeyPatch) ->
         parse_custom_archive(_zip_bytes(), 1)
 
 
+def test_custom_member_limit_ignores_unrelated_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._zip.MAX_ZIP_MEMBER_BYTES", 400)
+    archive = _zip_bytes(extra=[("folder/note.bin", b"x" * 800)])
+    assert len(parse_custom_archive(archive, 1)) == 1
+
+
 def test_custom_archive_skips_non_json_and_directories() -> None:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -428,12 +434,11 @@ def test_steps_array_is_preferred_over_map() -> None:
         _record(WorkoutStepsArray=[_step(Rpm=-1)]),
         _record(WorkoutStepsArray=[_step(WorkoutMessage="bad")]),
         _record(WorkoutStepsArray=[_step(WorkoutMessage=["bad"])]),
-        _record(WorkoutStepsArray=[_step(WorkoutMessage=[{"message": "", "time": 1}])]),
         _record(WorkoutStepsArray=[_step(WorkoutMessage=[{"message": MESSAGE, "time": "x"}])]),
         _record(WorkoutStepsArray=[_step(Id=0)]),
         _record(WorkoutStepsArray=[_step(Time=-1)]),
         _record(Id=True),
-        _record(Time=0),
+        _record(Time=-1),
         _record(Time=10**15),
     ],
 )
@@ -445,3 +450,55 @@ def test_invalid_custom_record_raises_response_error(record: dict[str, object]) 
 def test_truncated_custom_archive_raises_response_error() -> None:
     with pytest.raises(ResponseError):
         parse_custom_archive(_zip_bytes()[:-12], 1)
+
+
+def test_empty_message_is_skipped() -> None:
+    archive = _zip_bytes(
+        [
+            (
+                "folder/a.json",
+                _record(
+                    WorkoutStepsArray=[
+                        _step(
+                            WorkoutMessage=[
+                                {"message": "", "time": 1},
+                                {"message": MESSAGE, "time": 2},
+                            ]
+                        )
+                    ]
+                ),
+            )
+        ]
+    )
+    messages = parse_custom_archive(archive, 1)[0].steps[0].messages
+    assert messages == (WorkoutMessage(text=MESSAGE, offset=timedelta(seconds=2)),)
+
+
+def test_zero_duration_custom_workout_is_kept() -> None:
+    archive = _zip_bytes([("folder/a.json", _record(Time=0, WorkoutStepsArray=[]))])
+    workout = parse_custom_archive(archive, 1)[0]
+    assert workout.duration == timedelta(seconds=0)
+    assert workout.steps == ()
+
+
+def test_custom_archive_skips_unrelated_large_and_damaged_files() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("folder/a.json", json.dumps(_record()))
+        archive.writestr("folder/note.bin", b"x" * 32)
+        archive.writestr("folder/broken.bin", b"yyyy")
+    payload = bytearray(buffer.getvalue())
+    name = b"folder/broken.bin"
+    start = payload.find(name) + len(name)
+    payload[start] ^= 0xFF
+    workouts = parse_custom_archive(bytes(payload), 1)
+    assert len(workouts) == 1
+
+
+def test_workout_steps_error_uses_ordinal_not_key() -> None:
+    archive = _zip_bytes(
+        [("folder/a.json", _record(WorkoutStepsArray=None, WorkoutSteps={"secret-key": "bad"}))]
+    )
+    with pytest.raises(ResponseError, match=r"workoutsteps\.0") as caught:
+        parse_custom_archive(archive, 1)
+    assert "secret-key" not in str(caught.value)

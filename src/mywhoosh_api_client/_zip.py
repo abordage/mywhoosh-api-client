@@ -5,8 +5,12 @@ from __future__ import annotations
 import io
 import zipfile
 import zlib
+from typing import TYPE_CHECKING
 
 from mywhoosh_api_client._errors import ResponseError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 MAX_ZIP_FILES = 5000
 MAX_ZIP_MEMBER_BYTES = 1 * 1024 * 1024
@@ -22,9 +26,12 @@ _ARCHIVE_ERRORS = (
 )
 
 
-def read_zip_members(payload: bytes, kind: str) -> tuple[tuple[str, bytes], ...]:
-    """Return file members from a ZIP archive."""
-    members: list[tuple[str, bytes]] = []
+def iter_zip_members(
+    payload: bytes,
+    kind: str,
+    keep: Callable[[str], bool],
+) -> Iterator[tuple[str, bytes]]:
+    """Yield selected file members from a ZIP archive, one at a time."""
     total = 0
     try:
         archive = zipfile.ZipFile(io.BytesIO(payload))
@@ -38,16 +45,15 @@ def read_zip_members(payload: bytes, kind: str) -> tuple[tuple[str, bytes], ...]
             if len(infos) > MAX_ZIP_FILES:
                 raise ResponseError(f"{kind} archive has too many files")
             for info in infos:
-                if info.is_dir():
+                if info.is_dir() or not keep(info.filename):
                     continue
                 raw = _read_member(archive, info, total, kind)
                 total += len(raw)
-                members.append((info.filename, raw))
+                yield info.filename, raw
     except ResponseError:
         raise
     except _ARCHIVE_ERRORS:
         raise ResponseError(f"{kind} archive could not be read") from None
-    return tuple(members)
 
 
 def _read_member(

@@ -547,6 +547,29 @@ def test_catalog_orders_workout_steps_by_numeric_id() -> None:
     assert steps[0].power_end is None
 
 
+def test_catalog_archive_skips_unrelated_large_and_damaged_files() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "Workouts/Categories/Tempo_Category_11/b.json",
+            json.dumps(_record()),
+        )
+        archive.writestr("Workouts/other.bin", b"x" * 32)
+        archive.writestr("Workouts/broken.bin", b"yyyy")
+    payload = bytearray(buffer.getvalue())
+    name = b"Workouts/broken.bin"
+    start = payload.find(name) + len(name)
+    payload[start] ^= 0xFF
+    workouts = parse_workout_catalog(bytes(payload))
+    assert len(workouts) == 1
+
+
+def test_catalog_rejects_zero_duration() -> None:
+    archive = _zip_bytes([("Workouts/Categories/Tempo_Category_11/b.json", _record(Time=0))])
+    with pytest.raises(ResponseError, match="duration"):
+        parse_workout_catalog(archive)
+
+
 def test_catalog_unknown_step_type_is_other() -> None:
     archive = _zip_bytes(
         [

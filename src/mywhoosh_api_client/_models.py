@@ -156,7 +156,7 @@ class WorkoutStepType(StrEnum):
 
 
 class WorkoutMessage(BaseModel):
-    """One step message. ``offset`` is seconds from the start of the step.
+    """One step message. ``offset`` is a ``timedelta`` from the start of the step.
 
     The text is omitted from ``repr``.
     """

@@ -62,9 +62,9 @@ def _records(value: object, field: str, kind: str) -> list[dict[str, object]]:
         return records
     if isinstance(value, dict):
         records = []
-        for key, item in value.items():
+        for _key, item in value.items():
             if not isinstance(item, dict):
-                raise ResponseError(f"{kind} response is incomplete: {field}.{key}")
+                raise ResponseError(f"{kind} response is incomplete: {field}.{len(records)}")
             records.append(folded_object(item))
         return records
     raise ResponseError(f"{kind} response is incomplete: {field}")
@@ -143,7 +143,7 @@ def _messages(value: object, prefix: str, kind: str) -> tuple[WorkoutMessage, ..
         folded = folded_object(item)
         text = optional_text(folded.get("message"), f"{message_prefix}.text", kind)
         if text is None:
-            raise ResponseError(f"{kind} response is incomplete: {message_prefix}.text")
+            continue
         seconds = _message_seconds(folded.get("time"))
         if seconds is None:
             raise ResponseError(f"{kind} response is incomplete: {message_prefix}.offset")

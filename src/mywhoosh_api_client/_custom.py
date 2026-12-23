@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout
-from mywhoosh_api_client._payload import (
-    checked_envelope,
-    json_object,
-    optional_text,
-    optional_tss,
-)
-from mywhoosh_api_client._steps import folded_object, parse_steps
-from mywhoosh_api_client._zip import read_zip_members
+from mywhoosh_api_client._payload import checked_envelope, json_object
+from mywhoosh_api_client._steps import folded_object
+from mywhoosh_api_client._workout_record import parse_workout_record
+from mywhoosh_api_client._zip import iter_zip_members
 
 CUSTOM_PATH = "/api/v2/client/custom-workout-upload/0"
 _KIND = "custom workout"
@@ -41,56 +35,31 @@ def parse_custom_archive(payload: bytes, expected: int) -> tuple[CustomWorkout, 
     """Return custom workouts from a ZIP archive."""
     workouts: list[CustomWorkout] = []
     seen: set[str] = set()
-    for filename, raw in read_zip_members(payload, _KIND):
-        if not filename.lower().endswith(".json"):
-            continue
-        workout = _parse_workout(raw, len(workouts))
-        if workout.workout_id in seen:
+    for _filename, raw in iter_zip_members(payload, _KIND, _is_custom_workout):
+        record = parse_workout_record(
+            raw,
+            f"workouts.{len(workouts)}",
+            _KIND,
+            allow_zero_time=True,
+        )
+        if record.workout_id in seen:
             raise ResponseError(f"{_KIND} archive has a duplicate workout id")
-        seen.add(workout.workout_id)
-        workouts.append(workout)
+        seen.add(record.workout_id)
+        workouts.append(
+            CustomWorkout(
+                workout_id=record.workout_id,
+                title=record.title,
+                description=record.description,
+                duration=record.duration,
+                tss=record.tss,
+                intensity_factor=record.intensity_factor,
+                steps=record.steps,
+            )
+        )
     if len(workouts) != expected:
         raise ResponseError(f"{_KIND} archive workout count does not match")
     return tuple(workouts)
 
 
-def _parse_workout(raw: bytes, index: int) -> CustomWorkout:
-    prefix = f"workouts.{index}"
-    item = folded_object(json_object(raw, prefix))
-    workout_id = _workout_id(item.get("id"), f"{prefix}.workout_id")
-    title = optional_text(item.get("name"), f"{prefix}.title", _KIND)
-    if title is None or title.strip() == "":
-        raise ResponseError(f"{_KIND} response is incomplete: {prefix}.title")
-    description = optional_text(item.get("description"), f"{prefix}.description", _KIND)
-    seconds = _time_seconds(item.get("time"), f"{prefix}.duration")
-    tss = optional_tss(item.get("tss"), f"{prefix}.tss", _KIND)
-    intensity = optional_tss(item.get("if"), f"{prefix}.intensity_factor", _KIND)
-    try:
-        duration = timedelta(seconds=seconds)
-    except OverflowError:
-        raise ResponseError(f"{_KIND} response is incomplete: {prefix}.duration") from None
-    return CustomWorkout(
-        workout_id=workout_id,
-        title=title,
-        description=description,
-        duration=duration,
-        tss=tss,
-        intensity_factor=intensity,
-        steps=parse_steps(item, prefix, _KIND),
-    )
-
-
-def _workout_id(value: object, field: str) -> str:
-    if isinstance(value, bool) or value is None:
-        raise ResponseError(f"{_KIND} response is incomplete: {field}")
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, str) and value != "" and value.strip() == value:
-        return value
-    raise ResponseError(f"{_KIND} response is incomplete: {field}")
-
-
-def _time_seconds(value: object, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ResponseError(f"{_KIND} response is incomplete: {field}")
-    return value
+def _is_custom_workout(filename: str) -> bool:
+    return filename.lower().endswith(".json")

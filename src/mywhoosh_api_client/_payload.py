@@ -79,8 +79,8 @@ def optional_text(value: object, field: str, kind: str) -> str | None:
     return value
 
 
-def optional_tss(value: object, field: str, kind: str) -> float | None:
-    """Return a training stress score, or ``None`` when it is missing."""
+def optional_number(value: object, field: str, kind: str) -> float | None:
+    """Return a finite non-negative number, or ``None`` when it is missing."""
     if value is None:
         return None
     number = finite_number(value)

@@ -103,7 +103,7 @@ if profile.ftp_watts is not None:
 | `WorkoutMessage.text` | text |
 | `WorkoutMessage.offset` | `timedelta` from the start of the step |
 
-A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `other` with both powers as `None`.
+A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `other` with both powers as `None`. An empty message is skipped. `offset` can be negative or longer than the step. The library returns that value as sent.
 
 ## Custom workouts
 
@@ -124,6 +124,6 @@ for workout in client.list_custom_workouts():
 | `CustomWorkout.intensity_factor` | intensity factor, or `None` |
 | `CustomWorkout.steps` | workout steps |
 
-A missing or empty description is `None`. A missing `tss` or intensity factor is `None`.
+A missing or empty description is `None`. A missing `tss` or intensity factor is `None`. Duration zero is kept: an unfinished custom workout does not hide the rest of the list.
 
 The signed ZIP address is not written to the library log. `httpx` at INFO writes request URLs, including that signed address.
