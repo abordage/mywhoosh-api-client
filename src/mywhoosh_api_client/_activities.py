@@ -8,7 +8,6 @@ from mywhoosh_api_client._errors import AuthenticationError, ResponseError, Toke
 from mywhoosh_api_client._models import Activity, ActivityPage
 from mywhoosh_api_client._payload import incomplete_message, int_code, json_object
 
-SERVICE_BASE_URL = "https://service14.mywhoosh.com"
 ACTIVITIES_PATH = "/v2/rider/profile/activities"
 DOWNLOAD_PATH = "/v2/rider/profile/download-activity-file"
 

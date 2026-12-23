@@ -3,6 +3,7 @@ import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -73,13 +74,12 @@ def _record(**overrides: object) -> dict[str, object]:
 def _body(
     records: list[object] | None = None,
     *,
-    error: bool = False,
+    status: bool = True,
     code: int = 200,
 ) -> dict[str, object]:
     return {
-        "error": error,
         "code": code,
-        "status": True,
+        "status": status,
         "errors": [],
         "data": {
             "startDate": START_EPOCH,
@@ -255,6 +255,26 @@ def test_list_calendar_rejects_end_not_after_start() -> None:
     http_client.close()
 
 
+def test_list_calendar_compares_period_bounds_as_instants() -> None:
+    berlin = ZoneInfo("Europe/Berlin")
+    start = datetime(2026, 10, 25, 2, 45, tzinfo=berlin)
+    end = datetime(2026, 10, 25, 2, 15, tzinfo=berlin, fold=1)
+    seen: dict[str, list[str]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(_query(request))
+        return httpx.Response(200, json=_body([]))
+
+    client, http_client, _store = _client(handler)
+    assert client.list_calendar(start, end) == ()
+    assert seen["startDate"] == [str(int(start.timestamp()))]
+    assert seen["endDate"] == [str(int(end.timestamp()))]
+    with pytest.raises(ValueError, match="end"):
+        client.list_calendar(end, start)
+    client.close()
+    http_client.close()
+
+
 def test_repr_omits_private_calendar_fields() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_body())
@@ -282,7 +302,7 @@ def test_calendar_logs_and_errors_omit_private_fields(
     client, http_client, _store = _client(handler)
     with (
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
-        pytest.raises(ResponseError, match="starts_at") as caught,
+        pytest.raises(ResponseError, match=r"data\.taskList\.0\.starts_at") as caught,
     ):
         client.list_calendar(START, END)
     text = caplog.text + str(caught.value) + "".join(traceback.format_exception(caught.value))
@@ -304,7 +324,12 @@ def test_calendar_logs_and_errors_omit_private_fields(
         {"TaskEndEpochTime": -5},
         {"TSS": True},
         {"TSS": "42"},
+        {"TSS": -1},
         {"TaskId": ""},
+        {"TaskTypeId": 12},
+        {"TaskName": ["Secret workout title"]},
+        {"TaskDescription": 1},
+        {"SportMode": 1},
     ],
 )
 def test_invalid_calendar_fields_raise_response_error(overrides: dict[str, object]) -> None:
@@ -349,7 +374,7 @@ def test_http_401_without_reauth_rejects_the_token() -> None:
 
 def test_body_401_is_treated_as_rejected_token() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_body(code=401, error=True))
+        return httpx.Response(200, json=_body(code=401, status=False))
 
     client, http_client, _store = _client(handler)
     with pytest.raises(AuthenticationError, match="token was rejected"):
@@ -423,7 +448,8 @@ def test_closed_client_rejects_list_calendar() -> None:
         {"code": 500, "data": {"taskList": []}},
         {"code": 200, "data": []},
         {"code": 200, "data": {"taskList": ["nope"]}},
-        {"code": 200, "error": True, "data": {"taskList": []}},
+        {"code": 200, "status": False, "data": {"taskList": []}},
+        {"status": False},
     ],
 )
 def test_malformed_calendar_payload_raises_response_error(payload: object) -> None:

@@ -15,7 +15,6 @@ import httpx
 from mywhoosh_api_client._activities import (
     ACTIVITIES_PATH,
     DOWNLOAD_PATH,
-    SERVICE_BASE_URL,
     parse_activities,
     parse_download_url,
 )
@@ -53,6 +52,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
+SERVICE_BASE_URL = "https://service14.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
@@ -270,7 +270,7 @@ class Client:
         """
         start_epoch = _calendar_epoch("start", start)
         end_epoch = _calendar_epoch("end", end)
-        if end <= start:
+        if end.timestamp() <= start.timestamp():
             raise ValueError("end must be after start")
         with self._lock:
             self._require_ready(token=True)

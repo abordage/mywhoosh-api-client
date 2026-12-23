@@ -136,8 +136,8 @@ class CalendarEntryState(StrEnum):
 class CalendarEntry(BaseModel):
     """One calendar entry. Times are UTC.
 
-    The identifier, workout id, title, description and times are omitted from
-    ``repr``.
+    The identifier, workout id, title, description, times and ``tss`` are omitted
+    from ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")

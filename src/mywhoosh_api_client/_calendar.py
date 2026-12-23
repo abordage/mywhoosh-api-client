@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from datetime import UTC, datetime
+from enum import StrEnum
+from typing import TypeVar
 
 from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
 from mywhoosh_api_client._models import CalendarEntry, CalendarEntryState, CalendarEntryType
-from mywhoosh_api_client._payload import int_code, json_object
+from mywhoosh_api_client._payload import finite_number, int_code, json_object
 
 CALENDAR_PATH = "/v1/task/date-range-task-list"
+
+_EnumT = TypeVar("_EnumT", bound=StrEnum)
 
 _TYPE_MAP = {
     "E_Simple_Workout": CalendarEntryType.WORKOUT,
@@ -28,7 +31,7 @@ def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
     code = int_code(payload)
     if code == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
-    if payload.get("error") is True:
+    if payload.get("status") is False:
         if code is None:
             raise ResponseError("calendar response failed")
         raise ResponseError(f"calendar response failed with code {code}")
@@ -46,20 +49,21 @@ def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
 
 
 def _parse_entry(item: object, index: int) -> CalendarEntry:
+    prefix = f"data.taskList.{index}"
     if not isinstance(item, dict):
-        raise ResponseError(f"calendar response is incomplete: data.taskList.{index}:dict_type")
+        raise ResponseError(f"calendar response is incomplete: {prefix}:dict_type")
     entry_id = item.get("TaskId")
     if not isinstance(entry_id, str) or entry_id == "":
-        raise ResponseError("calendar response is incomplete: id")
-    entry_type = _map_type(item.get("TaskType"))
-    state = _map_state(item.get("TaskState"))
-    workout_id = _workout_id(item.get("TaskTypeId"), entry_type)
-    title = _optional_text(item.get("TaskName"))
-    description = _optional_text(item.get("TaskDescription"))
-    starts_at = _required_time(item.get("TaskStartedTimeEpoc"), "starts_at")
-    ends_at = _optional_end(item.get("TaskEndEpochTime"))
-    tss = _optional_tss(item.get("TSS"))
-    sport_type = _optional_text(item.get("SportMode"))
+        raise ResponseError(f"calendar response is incomplete: {prefix}.id")
+    entry_type = _map_enum(item.get("TaskType"), _TYPE_MAP, CalendarEntryType.UNKNOWN)
+    state = _map_enum(item.get("TaskState"), _STATE_MAP, CalendarEntryState.UNKNOWN)
+    workout_id = _workout_id(item.get("TaskTypeId"), entry_type, f"{prefix}.workout_id")
+    title = _optional_text(item.get("TaskName"), f"{prefix}.title")
+    description = _optional_text(item.get("TaskDescription"), f"{prefix}.description")
+    starts_at = _required_time(item.get("TaskStartedTimeEpoc"), f"{prefix}.starts_at")
+    ends_at = _optional_end(item.get("TaskEndEpochTime"), f"{prefix}.ends_at")
+    tss = _optional_tss(item.get("TSS"), f"{prefix}.tss")
+    sport_type = _optional_text(item.get("SportMode"), f"{prefix}.sport_type")
     return CalendarEntry(
         id=entry_id,
         type=entry_type,
@@ -74,51 +78,34 @@ def _parse_entry(item: object, index: int) -> CalendarEntry:
     )
 
 
-def _map_type(value: object) -> CalendarEntryType:
+def _map_enum(value: object, mapping: dict[str, _EnumT], unknown: _EnumT) -> _EnumT:
     if isinstance(value, str):
-        mapped = _TYPE_MAP.get(value)
+        mapped = mapping.get(value)
         if mapped is not None:
             return mapped
-    return CalendarEntryType.UNKNOWN
+    return unknown
 
 
-def _map_state(value: object) -> CalendarEntryState:
-    if isinstance(value, str):
-        mapped = _STATE_MAP.get(value)
-        if mapped is not None:
-            return mapped
-    return CalendarEntryState.UNKNOWN
-
-
-def _workout_id(value: object, entry_type: CalendarEntryType) -> str | None:
+def _workout_id(value: object, entry_type: CalendarEntryType, field: str) -> str | None:
     if entry_type is not CalendarEntryType.WORKOUT:
         return None
-    if value is None:
+    return _optional_text(value, field)
+
+
+def _optional_text(value: object, field: str) -> str | None:
+    if value is None or value == "":
         return None
-    if not isinstance(value, str) or value == "":
-        return None
+    if not isinstance(value, str):
+        raise ResponseError(f"calendar response is incomplete: {field}")
     return value
 
 
-def _optional_text(value: object) -> str | None:
+def _optional_tss(value: object, field: str) -> float | None:
     if value is None:
         return None
-    if not isinstance(value, str) or value == "":
-        return None
-    return value
-
-
-def _optional_tss(value: object) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ResponseError("calendar response is incomplete: tss")
-    try:
-        number = float(value)
-    except OverflowError:
-        raise ResponseError("calendar response is incomplete: tss") from None
-    if not math.isfinite(number):
-        raise ResponseError("calendar response is incomplete: tss")
+    number = finite_number(value)
+    if number is None:
+        raise ResponseError(f"calendar response is incomplete: {field}")
     return number
 
 
@@ -129,14 +116,12 @@ def _required_time(value: object, field: str) -> datetime:
     return parsed
 
 
-def _optional_end(value: object) -> datetime | None:
+def _optional_end(value: object, field: str) -> datetime | None:
     if value is None:
         return None
-    if isinstance(value, bool):
-        raise ResponseError("calendar response is incomplete: ends_at")
     if isinstance(value, int | float) and not isinstance(value, bool) and value == 0:
         return None
-    return _epoch_to_utc(value, "ends_at")
+    return _epoch_to_utc(value, field)
 
 
 def _epoch_to_utc(value: object, field: str) -> datetime | None:

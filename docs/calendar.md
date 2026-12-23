@@ -14,10 +14,12 @@ from datetime import UTC, datetime, timedelta
 start = datetime(2026, 12, 1, tzinfo=UTC)
 end = start + timedelta(days=7)
 for entry in client.list_calendar(start, end):
-    print(entry.type, entry.state, entry.sport_type)
+    print(entry.starts_at, entry.title, entry.state)
 ```
 
 An empty period returns an empty tuple.
+
+For a planned entry the day is significant. The app sets the time.
 
 ## Fields
 
@@ -36,7 +38,7 @@ An empty period returns an empty tuple.
 
 A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` when the server has no end. An unknown type or state is `unknown`. An invalid time or score raises `ResponseError` that names the field and does not include the value.
 
-The identifier, workout id, title, description and times are omitted from `repr`.
+The identifier, workout id, title, description, times and `tss` are omitted from `repr`.
 
 ## Errors
 
