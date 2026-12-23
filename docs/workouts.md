@@ -41,9 +41,9 @@ for workout in client.list_workouts():
         print(workout.workout_id, workout.title, workout.duration, workout.tss)
 ```
 
-A favorite can be placed on a day with `schedule_workout`. `tss` is the catalog value. The app may write a slightly different TSS to the calendar. `schedule_workout` does not accept `tss=None`.
+A favorite can be placed on a day with `schedule_workout`. Pass the catalog `Workout`. `tss=None` is sent as 0. The app may write a slightly different TSS to the calendar.
 
-The second example places one workout on the calendar: the first favorite that has `tss`. Each run adds a new record.
+The second example places one workout on the calendar: the first favorite. Each run adds a new record.
 
 ```python
 from datetime import UTC, datetime
@@ -51,16 +51,9 @@ from datetime import UTC, datetime
 start = datetime(2026, 12, 24, tzinfo=UTC)
 favorites = {item.workout_id for item in client.list_favorite_workouts()}
 for workout in client.list_workouts():
-    if workout.workout_id not in favorites or workout.tss is None:
+    if workout.workout_id not in favorites:
         continue
-    client.schedule_workout(
-        workout.workout_id,
-        start,
-        title=workout.title,
-        duration=workout.duration,
-        description=workout.description,
-        tss=workout.tss,
-    )
+    client.schedule_workout(workout, start)
     break
 ```
 
@@ -106,6 +99,8 @@ if profile.ftp_watts is not None:
 A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `other` with both powers as `None`. An empty message is skipped. `offset` can be negative or longer than the step. The library returns that value as sent.
 
 ## Custom workouts
+
+Pass a custom workout to `schedule_workout` to place it on a day. See [Calendar](calendar.md).
 
 `list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded. After a write the archive is rebuilt. If the download returns HTTP 404, the library reads the list again and waits for the new archive for up to several seconds.
 

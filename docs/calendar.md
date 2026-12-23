@@ -42,28 +42,38 @@ The identifier, workout id, title, description, times and `tss` are omitted from
 
 ## Schedule
 
-`schedule_workout` places one workout on the calendar and returns the entry parsed from the create response. `workout_id` comes from `CalendarEntry.workout_id` of an existing workout entry. If that value is `None`, the entry cannot be scheduled again.
+`schedule_workout` places one workout on the calendar and returns the entry parsed from the create response. The first argument is a `Workout`, a `CustomWorkout` or a calendar `workout` entry. Title, description, duration and TSS come from that object. `tss=None` is sent as 0.
 
-`title` and `duration` are required. `start` must be a datetime with a timezone. Fractional seconds of `start` and `duration` are rounded up. The app plans workouts by day. `start` selects the day, and its time is stored as sent.
+`start` must be a datetime with a timezone. Fractional seconds of `start` and duration are rounded up. Duration must be greater than zero. The app plans workouts by day. `start` selects the day, and its time is stored as sent.
 
-The example copies one existing workout to the same weekday one week later.
+A calendar entry needs `type` `workout`, `workout_id`, `title` and `ends_at`. `sport_type` must be `None` or `E_Cycling`.
+
+The first example places one catalog workout on a day. The title selects the workout.
+
+```python
+from datetime import UTC, datetime
+
+start = datetime(2026, 12, 24, tzinfo=UTC)
+for workout in client.list_workouts():
+    if workout.title != "Endurance":
+        continue
+    client.schedule_workout(workout, start)
+    break
+```
+
+The second example copies one existing workout to the same weekday one week later.
 
 ```python
 from datetime import UTC, datetime, timedelta
 
+from mywhoosh_api_client import CalendarEntryType
+
 start = datetime(2026, 12, 1, tzinfo=UTC)
 end = start + timedelta(days=7)
 for entry in client.list_calendar(start, end):
-    if entry.workout_id is None or entry.title is None or entry.ends_at is None:
+    if entry.type is not CalendarEntryType.WORKOUT:
         continue
-    client.schedule_workout(
-        entry.workout_id,
-        entry.starts_at + timedelta(days=7),
-        title=entry.title,
-        duration=entry.ends_at - entry.starts_at,
-        description=entry.description,
-        tss=0 if entry.tss is None else entry.tss,
-    )
+    client.schedule_workout(entry, entry.starts_at + timedelta(days=7))
     break
 ```
 

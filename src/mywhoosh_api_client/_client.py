@@ -8,7 +8,7 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
@@ -24,12 +24,10 @@ from mywhoosh_api_client._calendar import (
     CALENDAR_CREATE_PATH,
     CALENDAR_PATH,
     calendar_entry_path,
-    create_workout_body,
-    duration_seconds,
     parse_calendar,
     parse_created_entry,
     parse_deleted_entry,
-    require_tss,
+    schedule_workout_body,
 )
 from mywhoosh_api_client._custom import (
     CUSTOM_PATH,
@@ -696,22 +694,17 @@ class Client:
 
     def schedule_workout(
         self,
-        workout_id: str,
+        workout: Workout | CustomWorkout | CalendarEntry,
         start: datetime,
-        *,
-        title: str,
-        duration: timedelta,
-        description: str | None = None,
-        tss: float = 0,
     ) -> CalendarEntry:
         """Place one workout on the calendar and return the entry from the server.
 
-        ``start`` must be a datetime with a timezone. Fractional seconds of
-        ``start`` and ``duration`` are rounded up. ``title`` must be a
-        non-empty string. ``duration`` must be greater than zero. ``tss`` must
-        be a finite number greater than or equal to zero. The app plans
-        workouts by day. ``start`` selects the day, and its time is stored as
-        sent.
+        ``workout`` must be a ``Workout``, ``CustomWorkout`` or a calendar
+        ``workout`` entry. Title, description, duration and TSS are taken from
+        that object. ``tss=None`` is sent as 0. ``start`` must be a datetime
+        with a timezone. Fractional seconds of ``start`` and duration are
+        rounded up. Duration must be greater than zero. The app plans workouts
+        by day. ``start`` selects the day, and its time is stored as sent.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
@@ -721,12 +714,8 @@ class Client:
         outcome is unknown: call ``list_calendar`` before retrying.
 
         Args:
-            workout_id: Workout identifier from an existing calendar entry.
+            workout: Catalog workout, custom workout or calendar workout entry.
             start: Aware datetime of the planned day.
-            title: Entry title.
-            duration: Planned duration.
-            description: Optional entry description.
-            tss: Training stress score. Zero is allowed.
 
         Returns:
             Calendar entry parsed from the create response.
@@ -741,21 +730,8 @@ class Client:
             ResponseError: The create body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
-        _require_label("workout_id", workout_id)
-        _require_title(title)
-        if description is not None and not isinstance(description, str):
-            raise ValueError("description must be a string or None")
         start_epoch = _calendar_epoch("start", start)
-        length = duration_seconds(duration)
-        score = require_tss(tss)
-        body = create_workout_body(
-            workout_id,
-            start_epoch,
-            title=title,
-            duration_seconds=length,
-            description=description,
-            tss=score,
-        )
+        body = schedule_workout_body(workout, start_epoch)
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._create_calendar_entry(body))
