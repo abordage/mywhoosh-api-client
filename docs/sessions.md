@@ -46,16 +46,7 @@ A published application must not collect other people's MyWhoosh passwords.
 
 The application may read the email and password from the environment and pass them to `Client`. Environment variables are visible to other processes of the same user. A service should read a `0600` file or systemd credentials instead.
 
-```python
-import os
-
-client = Client(
-    username=os.environ["MYWHOOSH_USERNAME"],
-    password=os.environ["MYWHOOSH_PASSWORD"],
-)
-```
-
-When `username` and `password` are passed to `Client`, the password stays in memory until `close()`. One session store belongs to one account.
+When `username` and `password` are passed to `Client`, the password stays in memory until `logout()` or `close()`. One session store belongs to one account.
 
 ## Session store
 
@@ -113,9 +104,9 @@ One method call logs in at most once. A failed automatic login with `Authenticat
 
 `login()` always sends a request. A successful login clears a remembered error. If the client was created with credentials, that login replaces them. If it was created without credentials, `login()` does not keep the password. A failed `login()` leaves the client state unchanged.
 
-`logout()` turns automatic login off until the next successful `login()`. After that login, automatic login is on again if the client was created with credentials.
+`logout()` clears the credentials and turns automatic login off until the next successful `login()`. After that login, automatic login is on again if the client was created with credentials.
 
-If automatic login fails, correct the password or approve the device, then call `login()` or create a new `Client`.
+After a remembered error, correct the password or approve the device, then call `login()` or create a new `Client`.
 
 With the official app open, a login is refused.
 

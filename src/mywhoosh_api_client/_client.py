@@ -151,8 +151,8 @@ class Client:
         username: Account email for automatic login. Pass both ``username``
             and ``password``, or neither.
         password: Account password for automatic login. Kept in memory until
-            ``close()``. The client does not read credentials from anywhere
-            else.
+            ``logout()`` or ``close()``. The client does not read credentials
+            from anywhere else.
 
     Raises:
         ValueError: ``platform``, ``device_name``, ``user_agent_prefix``,
@@ -187,7 +187,6 @@ class Client:
         self._user_agent_prefix = user_agent_prefix
         self._credentials = credentials
         self._created_with_credentials = credentials is not None
-        self._auto_login = credentials is not None
         self._remembered_login: tuple[type[AuthenticationError], str] | None = None
         self._auto_login_budget = 0
         self._issued_custom_ids: set[int] = set()
@@ -213,7 +212,6 @@ class Client:
                 return
             self._closed = True
             self._credentials = None
-            self._auto_login = False
             self._remembered_login = None
             self._auto_login_budget = 0
             self._issued_custom_ids.clear()
@@ -248,7 +246,6 @@ class Client:
             self._remembered_login = None
             if self._created_with_credentials:
                 self._credentials = (username, password)
-                self._auto_login = True
             return result
 
     def logout(self) -> None:
@@ -268,7 +265,7 @@ class Client:
                 session.access_token is not None or session.whoosh_id is not None
             ):
                 self._session_store.save(Session(device_id=session.device_id))
-            self._auto_login = False
+            self._credentials = None
 
     def has_access_token(self) -> bool:
         """Return whether a non-empty access token is stored.
@@ -1277,30 +1274,29 @@ class Client:
         try:
             return operation()
         except TokenRejectedError as exc:
-            error, cause = exc.error, exc.__cause__
-        if self._can_auto_login():
-            self._auto_login_once()
+            error, retry_error, cause = exc.error, exc.retry_error, exc.__cause__
+        credentials = self._credentials
+        if credentials is not None and self._auto_login_budget > 0:
+            self._auto_login_once(credentials)
             try:
                 return operation()
             except TokenRejectedError as exc:
                 error, cause = exc.retry_error, exc.__cause__
+        elif self._credentials is not None:
+            error = retry_error
         raise error from (None if cause is error else cause)
 
     def _prepare(self, *, whoosh_id: bool = False) -> None:
         self._require_ready()
-        self._auto_login_budget = 1 if self._auto_login and self._credentials is not None else 0
+        self._auto_login_budget = 1 if self._credentials is not None else 0
         self._ensure_session(whoosh_id=whoosh_id)
 
     def _ensure_session(self, *, whoosh_id: bool) -> None:
         if self._session_ready(whoosh_id=whoosh_id):
             return
-        if not self._auto_login or self._credentials is None:
-            if not self._token_present():
-                raise AuthenticationError("token is missing")
-            if whoosh_id:
-                self._session_with_whoosh_id()
-            return
-        self._auto_login_once()
+        credentials = self._credentials
+        if credentials is not None:
+            self._auto_login_once(credentials)
         if not self._token_present():
             raise AuthenticationError("token is missing")
         if whoosh_id:
@@ -1315,18 +1311,13 @@ class Client:
         stored = None if session is None else session.whoosh_id
         return stored is not None and stored != ""
 
-    def _can_auto_login(self) -> bool:
-        return self._auto_login and self._credentials is not None and self._auto_login_budget > 0
-
-    def _auto_login_once(self) -> None:
+    def _auto_login_once(self, credentials: tuple[str, str]) -> None:
         if self._remembered_login is not None:
             error_type, message = self._remembered_login
             raise error_type(message)
-        if not self._can_auto_login() or self._credentials is None:
-            raise AuthenticationError("token is missing")
         self._auto_login_budget -= 1
         try:
-            self._login(*self._credentials)
+            self._login(*credentials)
         except SessionBusyError:
             raise
         except DeviceTrustError as exc:

@@ -557,6 +557,8 @@ def test_logout_disables_auto_login_until_explicit_login() -> None:
 
     client, http_client, _store = _client(handler)
     client.logout()
+    credentials_after_logout = client._credentials
+    assert credentials_after_logout is None
     with pytest.raises(AuthenticationError, match="token is missing"):
         client.list_activities()
     assert calls == {"login": 0, "list": 0}
@@ -580,7 +582,11 @@ def test_close_clears_credentials_and_repr_stays_client() -> None:
     client, http_client, _store = _client(handler, store=store, token=None)
     assert repr(client) == "Client()"
     _assert_no_secrets(repr(client))
+    credentials_before_close = client._credentials
+    assert credentials_before_close == (USERNAME, CALLER_VALUE)
     client.close()
+    credentials_after_close = client._credentials
+    assert credentials_after_close is None
     with pytest.raises(TransportError, match="closed"):
         client.list_activities()
     assert calls["login"] == 0
@@ -678,5 +684,50 @@ def test_auto_login_logs_omit_email_and_password(caplog: pytest.LogCaptureFixtur
     _assert_no_secrets(text)
     _assert_no_secrets(caplog.text)
     _assert_no_secrets(repr(client))
+    client.close()
+    http_client.close()
+
+
+def test_profile_426_after_auto_login_is_an_api_error() -> None:
+    calls = {"login": 0, "profile": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        calls["profile"] += 1
+        return httpx.Response(426)
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID))
+    client, http_client, _store = _client(handler, store=store, token=None)
+    with pytest.raises(APIError, match="426") as caught:
+        client.get_profile()
+    assert caught.value.status_code == 426
+    assert calls == {"login": 1, "profile": 1}
+    client.close()
+    http_client.close()
+
+
+def test_update_profile_write_426_after_auto_login_is_an_api_error() -> None:
+    calls = {"login": 0, "profile": 0, "put": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(200, json=_login_body())
+        if request.method == "PUT":
+            calls["put"] += 1
+            return httpx.Response(426)
+        calls["profile"] += 1
+        return httpx.Response(200, json=_profile_body())
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID))
+    client, http_client, _store = _client(handler, store=store, token=None)
+    with pytest.raises(APIError, match="426") as caught:
+        client.update_profile(ftp_watts=241.0)
+    assert caught.value.status_code == 426
+    assert calls == {"login": 1, "profile": 1, "put": 1}
     client.close()
     http_client.close()
