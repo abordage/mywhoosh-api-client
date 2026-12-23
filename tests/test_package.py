@@ -26,6 +26,7 @@ PUBLIC = {
     "CalendarEntryType",
     "Client",
     "DeviceTrustError",
+    "FavoriteWorkout",
     "FileSessionStore",
     "Gender",
     "LoginResult",

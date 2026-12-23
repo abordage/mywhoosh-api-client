@@ -9,6 +9,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Self, TypeVar
+from urllib.parse import quote
 
 import httpx
 
@@ -37,9 +38,17 @@ from mywhoosh_api_client._errors import (
     TokenRejectedError,
     TransportError,
 )
+from mywhoosh_api_client._favorites import FAVORITE_PATH, FAVORITE_TYPE, parse_favorites
 from mywhoosh_api_client._file import download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
-from mywhoosh_api_client._models import Activity, ActivityPage, CalendarEntry, LoginResult, Profile
+from mywhoosh_api_client._models import (
+    Activity,
+    ActivityPage,
+    CalendarEntry,
+    FavoriteWorkout,
+    LoginResult,
+    Profile,
+)
 from mywhoosh_api_client._payload import json_object
 from mywhoosh_api_client._profile import (
     PROFILE_ACTION,
@@ -63,6 +72,7 @@ if TYPE_CHECKING:
 
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 SERVICE_BASE_URL = "https://service14.mywhoosh.com"
+FAVORITE_BASE_URL = "https://service20.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
@@ -285,6 +295,30 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._read_calendar(start_epoch, end_epoch))
+
+    def list_favorite_workouts(self) -> tuple[FavoriteWorkout, ...]:
+        """Return favorite workouts in the order sent by the server.
+
+        The session must contain ``whoosh_id``. An empty list is an empty tuple.
+        ``workout_id`` is a string.
+
+        Returns:
+            Favorite workouts.
+
+        Raises:
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The favorite body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(self._read_favorites)
 
     def schedule_workout(
         self,
@@ -674,6 +708,18 @@ class Client:
             sent = True
         if not sent:
             raise TransportError("profile update outcome is unknown; read the profile again")
+
+    def _read_favorites(self) -> tuple[FavoriteWorkout, ...]:
+        _session, whoosh_id = self._session_with_whoosh_id()
+        query = f"player_id={quote(whoosh_id, safe='')}&type={FAVORITE_TYPE}"
+        response = self._authorized_request(
+            "POST",
+            f"{FAVORITE_PATH}?{query}",
+            json=None,
+            base_url=FAVORITE_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_favorites(response.content)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
