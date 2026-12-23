@@ -5,6 +5,23 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.13.0 (2026-12-23)
+
+### Features
+
+- Log in automatically with credentials passed to Client
+  ([#59](https://github.com/abordage/mywhoosh-api-client/pull/59),
+  [`7d85fe1`](https://github.com/abordage/mywhoosh-api-client/commit/7d85fe109d98ce39a2fdddf41c8eb0fdbe495ef5))
+
+- Tolerate invalid optional activity fields and download FIT by file id
+  ([#61](https://github.com/abordage/mywhoosh-api-client/pull/61),
+  [`3323481`](https://github.com/abordage/mywhoosh-api-client/commit/3323481da80c937be12db0f2f518acbf64f81f5a))
+
+- Unify workout ids and add SportType
+  ([#60](https://github.com/abordage/mywhoosh-api-client/pull/60),
+  [`a7ce112`](https://github.com/abordage/mywhoosh-api-client/commit/a7ce1126beb4dde3fa56ada7a6be84808672c54c))
+
+
 ## v0.12.0 (2026-12-23)
 
 ### Features
