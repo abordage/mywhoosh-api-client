@@ -58,7 +58,7 @@ version is 0.x, a major release from 1.0.0.
 ## Repository settings
 
 The repository allows squash merges only and leaves the squash commit body
-empty:
+empty by default:
 
 ```bash
 gh api --method PATCH repos/abordage/mywhoosh-api-client \
@@ -67,6 +67,12 @@ gh api --method PATCH repos/abordage/mywhoosh-api-client \
   --field allow_rebase_merge=false \
   --raw-field squash_merge_commit_title=PR_TITLE \
   --raw-field squash_merge_commit_message=BLANK
+```
+
+For a breaking change, pass the `BREAKING CHANGE:` line at merge:
+
+```bash
+gh pr merge N --squash --body "BREAKING CHANGE: ..."
 ```
 
 ## Releases

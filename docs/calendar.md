@@ -48,7 +48,20 @@ The identifier, workout id, title, description, times and `tss` are omitted from
 
 A calendar entry needs `type` `workout`, `workout_id`, `title` and `ends_at`. `sport_type` must be `None` or `E_Cycling`.
 
-The example copies one existing workout to the same weekday one week later.
+The first example places one catalog workout on a day. The title selects the workout.
+
+```python
+from datetime import UTC, datetime
+
+start = datetime(2026, 12, 24, tzinfo=UTC)
+for workout in client.list_workouts():
+    if workout.title != "Endurance":
+        continue
+    client.schedule_workout(workout, start)
+    break
+```
+
+The second example copies one existing workout to the same weekday one week later.
 
 ```python
 from datetime import UTC, datetime, timedelta
@@ -62,18 +75,6 @@ for entry in client.list_calendar(start, end):
         continue
     client.schedule_workout(entry, entry.starts_at + timedelta(days=7))
     break
-```
-
-A catalog or custom workout is placed the same way:
-
-```python
-from datetime import UTC, datetime
-
-start = datetime(2026, 12, 24, tzinfo=UTC)
-workout = client.list_workouts()[0]
-client.schedule_workout(workout, start)
-custom = client.list_custom_workouts()[0]
-client.schedule_workout(custom, start)
 ```
 
 The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. After an unknown outcome, read the calendar before calling `schedule_workout` again.

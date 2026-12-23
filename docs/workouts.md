@@ -100,6 +100,8 @@ A steady step uses one power for both ends. A warm-up or cool-down uses the star
 
 ## Custom workouts
 
+Pass a custom workout to `schedule_workout` to place it on a day. See [Calendar](calendar.md).
+
 `list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded. After a write the archive is rebuilt. If the download returns HTTP 404, the library reads the list again and waits for the new archive for up to several seconds.
 
 ```python
@@ -186,16 +188,6 @@ client.update_custom_workout(workout.workout_id, title="VO2max 5x4 hard")
 
 ```python
 client.delete_custom_workout(workout.workout_id)
-```
-
-A custom workout is placed on the calendar with the same `schedule_workout` call.
-
-```python
-from datetime import UTC, datetime
-
-start = datetime(2026, 12, 24, tzinfo=UTC)
-custom = client.list_custom_workouts()[0]
-client.schedule_workout(custom, start)
 ```
 
 After `TransportError`, a 5xx `APIError` or a `ResponseError` from the write the outcome is unknown: call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout.

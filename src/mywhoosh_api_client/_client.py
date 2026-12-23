@@ -8,7 +8,7 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
@@ -23,14 +23,11 @@ from mywhoosh_api_client._activities import (
 from mywhoosh_api_client._calendar import (
     CALENDAR_CREATE_PATH,
     CALENDAR_PATH,
-    CALENDAR_SPORT_MODE,
     calendar_entry_path,
-    create_workout_body,
-    duration_seconds,
     parse_calendar,
     parse_created_entry,
     parse_deleted_entry,
-    require_tss,
+    schedule_workout_body,
 )
 from mywhoosh_api_client._custom import (
     CUSTOM_PATH,
@@ -80,7 +77,6 @@ from mywhoosh_api_client._models import (
     Activity,
     ActivityPage,
     CalendarEntry,
-    CalendarEntryType,
     CustomWorkout,
     FavoriteWorkout,
     LoginResult,
@@ -734,22 +730,8 @@ class Client:
             ResponseError: The create body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
-        workout_id, title, duration, description, tss = _schedule_fields(workout)
-        _require_label("workout_id", workout_id)
-        _require_title(title)
-        if description is not None and not isinstance(description, str):
-            raise ValueError("description must be a string or None")
         start_epoch = _calendar_epoch("start", start)
-        length = duration_seconds(duration)
-        score = require_tss(tss)
-        body = create_workout_body(
-            workout_id,
-            start_epoch,
-            title=title,
-            duration_seconds=length,
-            description=description,
-            tss=score,
-        )
+        body = schedule_workout_body(workout, start_epoch)
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._create_calendar_entry(body))
@@ -1334,40 +1316,6 @@ class Client:
                 files=files,
             )
         return Response(status_code=response.status_code, content=response.content)
-
-
-def _schedule_fields(
-    workout: object,
-) -> tuple[str, str, timedelta, str | None, float]:
-    if isinstance(workout, CalendarEntry):
-        if workout.type is not CalendarEntryType.WORKOUT:
-            raise ValueError("workout must be a calendar workout entry")
-        if workout.workout_id is None or workout.workout_id == "":
-            raise ValueError("workout_id is missing")
-        if workout.title is None or workout.title.strip() == "":
-            raise ValueError("title must be a non-empty string")
-        if workout.ends_at is None:
-            raise ValueError("ends_at is missing")
-        if workout.sport_type is not None and workout.sport_type != CALENDAR_SPORT_MODE:
-            raise ValueError("sport_type must be E_Cycling or None")
-        tss = 0.0 if workout.tss is None else workout.tss
-        return (
-            workout.workout_id,
-            workout.title,
-            workout.ends_at - workout.starts_at,
-            workout.description,
-            tss,
-        )
-    if isinstance(workout, Workout | CustomWorkout):
-        tss = 0.0 if workout.tss is None else workout.tss
-        return (
-            workout.workout_id,
-            workout.title,
-            workout.duration,
-            workout.description,
-            tss,
-        )
-    raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
 
 
 def _calendar_epoch(name: str, value: object) -> int:

@@ -9,7 +9,13 @@ from typing import TypeVar
 from urllib.parse import quote
 
 from mywhoosh_api_client._errors import ResponseError
-from mywhoosh_api_client._models import CalendarEntry, CalendarEntryState, CalendarEntryType
+from mywhoosh_api_client._models import (
+    CalendarEntry,
+    CalendarEntryState,
+    CalendarEntryType,
+    CustomWorkout,
+    Workout,
+)
 from mywhoosh_api_client._payload import (
     checked_envelope,
     finite_number,
@@ -72,6 +78,59 @@ def parse_deleted_entry(content: bytes) -> None:
     except ResponseError:
         raise ResponseError(_DELETED_UNKNOWN) from None
     checked_envelope(payload, "calendar")
+
+
+def schedule_workout_body(workout: object, start_epoch: int) -> dict[str, object]:
+    """Return the create body for one scheduled workout."""
+    workout_id, title, duration, description, tss = _schedule_fields(workout)
+    if workout_id == "" or workout_id.strip() != workout_id:
+        raise ValueError("workout_id must be a non-empty string without surrounding spaces")
+    if title.strip() == "":
+        raise ValueError("title must be a non-empty string")
+    if description is not None and not isinstance(description, str):
+        raise ValueError("description must be a string or None")
+    return create_workout_body(
+        workout_id,
+        start_epoch,
+        title=title,
+        duration_seconds=duration_seconds(duration),
+        description=description,
+        tss=require_tss(tss),
+    )
+
+
+def _schedule_fields(
+    workout: object,
+) -> tuple[str, str, timedelta, str | None, float]:
+    if isinstance(workout, CalendarEntry):
+        if workout.type is not CalendarEntryType.WORKOUT:
+            raise ValueError("workout must be a calendar workout entry")
+        if workout.workout_id is None or workout.workout_id == "":
+            raise ValueError("workout_id is missing")
+        if workout.title is None or workout.title.strip() == "":
+            raise ValueError("title must be a non-empty string")
+        if workout.ends_at is None:
+            raise ValueError("ends_at is missing")
+        if workout.sport_type is not None and workout.sport_type != CALENDAR_SPORT_MODE:
+            raise ValueError("sport_type must be E_Cycling or None")
+        tss = 0.0 if workout.tss is None else workout.tss
+        return (
+            workout.workout_id,
+            workout.title,
+            workout.ends_at - workout.starts_at,
+            workout.description,
+            tss,
+        )
+    if isinstance(workout, Workout | CustomWorkout):
+        tss = 0.0 if workout.tss is None else workout.tss
+        return (
+            workout.workout_id,
+            workout.title,
+            workout.duration,
+            workout.description,
+            tss,
+        )
+    raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
 
 
 def create_workout_body(
