@@ -39,13 +39,39 @@ A field the server omits is `None`; `id` and `activities` are always set.
 
 ## All activities
 
-`iter_activities` yields every activity and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
+`iter_activities` yields activities and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
+
+`since` keeps activities whose `started_at` is at or after that instant. The bound is inclusive. `since` must be a datetime with a timezone. `since=None` reads the full list, including the first sync when no date has been saved yet. If `started_at` is missing, `created_at` is used; if both are missing, the activity is yielded.
+
+Reading stops as soon as older activities are reached.
 
 Pages are requested as you read. An activity that appears twice is returned once.
 
 Incomplete paging data raises `ResponseError`.
 
 If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
+
+To sync new activities, keep the identifiers already stored and `started_at` of the newest activity. On the next run pass that date minus a margin as `since` and skip known identifiers. The margin covers activities uploaded late: one that started before `since` is not returned. Save the returned date only after the loop finishes: activities come newest first, so a date saved from an interrupted run would hide the older ones.
+
+```python
+from datetime import datetime, timedelta
+
+from mywhoosh_api_client import Client
+
+LATE_UPLOAD_MARGIN = timedelta(days=7)
+
+
+def sync(client: Client, known_ids: set[str], newest: datetime | None) -> datetime | None:
+    since = None if newest is None else newest - LATE_UPLOAD_MARGIN
+    for activity in client.iter_activities(since=since):
+        if activity.id in known_ids:
+            continue
+        known_ids.add(activity.id)
+        print(activity.id, activity.started_at)
+        if activity.started_at and (newest is None or activity.started_at > newest):
+            newest = activity.started_at
+    return newest
+```
 
 ## FIT file
 

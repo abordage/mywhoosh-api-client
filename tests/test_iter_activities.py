@@ -1,6 +1,7 @@
 import json
 import threading
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import httpx
 import pytest
@@ -28,8 +29,18 @@ def _client(
     return client, http_client
 
 
-def _record(activity_id: str) -> dict[str, object]:
-    return {"id": activity_id, "title": "Morning ride"}
+def _record(
+    activity_id: str,
+    *,
+    started: str | None = None,
+    created: str | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {"id": activity_id, "title": "Morning ride"}
+    if started is not None:
+        payload["startDatetime"] = started
+    if created is not None:
+        payload["createdAt"] = created
+    return payload
 
 
 def _page(
@@ -297,5 +308,240 @@ def test_iter_activities_missing_current_page() -> None:
     client, http_client = _client(handler)
     with pytest.raises(ResponseError, match="currentPage"):
         list(client.iter_activities())
+    client.close()
+    http_client.close()
+
+
+SINCE = datetime(2026, 12, 22, 0, 0, tzinfo=UTC)
+
+
+def _dated_pages(
+    pages: dict[int, list[dict[str, object]]],
+) -> tuple[Callable[[httpx.Request], httpx.Response], list[int]]:
+    seen: list[int] = []
+    last = max(pages) if pages else 1
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        page = int(body["page"])
+        seen.append(page)
+        if page not in pages:
+            return httpx.Response(
+                200,
+                json={"error": True, "code": 400, "message": "secret-status-message"},
+            )
+        return httpx.Response(
+            200,
+            json=_page(pages[page], current_page=page, total_pages=last),
+        )
+
+    return handler, seen
+
+
+def test_iter_activities_since_without_timezone_raises_before_request() -> None:
+    handler, seen = _dated_pages({1: [_record("a")]})
+    client, http_client = _client(handler)
+    with pytest.raises(ValueError, match="since"):
+        client.iter_activities(since=datetime(2026, 12, 22, 0, 0))  # noqa: DTZ001
+    assert seen == []
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_rejects_timezone_without_offset() -> None:
+    class _NoOffset(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta | None:
+            del dt
+            return None
+
+        def dst(self, dt: datetime | None) -> timedelta | None:
+            del dt
+            return None
+
+        def tzname(self, dt: datetime | None) -> str | None:
+            del dt
+            return None
+
+    handler, seen = _dated_pages({1: [_record("a")]})
+    client, http_client = _client(handler)
+    with pytest.raises(ValueError, match="since"):
+        client.iter_activities(since=datetime(2026, 12, 22, 0, 0, tzinfo=_NoOffset()))
+    assert seen == []
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_includes_boundary() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("new", started="2026-12-22T10:00:00Z", created="2026-12-22T10:05:00Z"),
+                _record("edge", started="2026-12-22T00:00:00Z", created="2026-12-22T00:05:00Z"),
+                _record("old", started="2026-12-21T23:00:00Z", created="2026-12-21T23:05:00Z"),
+            ]
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["new", "edge"]
+    assert seen == [1]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_skips_older_started_at() -> None:
+    handler, _seen = _dated_pages(
+        {
+            1: [
+                _record("keep", started="2026-12-22T08:00:00Z", created="2026-12-22T08:05:00Z"),
+                _record("drop", started="2026-12-21T08:00:00Z", created="2026-12-21T08:05:00Z"),
+            ]
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["keep"]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_stops_before_next_page() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("keep", started="2026-12-22T08:00:00Z", created="2026-12-22T08:05:00Z"),
+                _record("old", started="2026-12-21T08:00:00Z", created="2026-12-21T08:05:00Z"),
+                _record("later", started="2026-12-22T07:00:00Z", created="2026-12-22T07:05:00Z"),
+            ],
+            2: [_record("page2", started="2026-12-22T06:00:00Z", created="2026-12-22T06:05:00Z")],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["keep"]
+    assert seen == [1]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_yields_late_upload_sorted_by_started_at() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("new", started="2026-12-22T12:00:00Z", created="2026-12-22T12:05:00Z"),
+                _record("late", started="2026-12-22T08:00:00Z", created="2026-12-22T18:00:00Z"),
+                _record("old", started="2026-12-21T10:00:00Z", created="2026-12-21T10:05:00Z"),
+            ],
+            2: [_record("older", started="2026-12-20T10:00:00Z", created="2026-12-20T10:05:00Z")],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["new", "late"]
+    assert seen == [1]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_keeps_reading_after_recently_uploaded_old_ride() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("new", started="2026-12-22T12:00:00Z", created="2026-12-22T12:05:00Z"),
+                _record("old-late", started="2026-12-20T10:00:00Z", created="2026-12-22T11:00:00Z"),
+                _record("also", started="2026-12-22T09:00:00Z", created="2026-12-22T09:05:00Z"),
+                _record("stop", started="2026-12-21T10:00:00Z", created="2026-12-21T10:05:00Z"),
+            ],
+            2: [_record("page2", started="2026-12-22T08:00:00Z", created="2026-12-22T08:05:00Z")],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["new", "also"]
+    assert seen == [1]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_uses_created_at_when_started_at_missing() -> None:
+    handler, _seen = _dated_pages(
+        {
+            1: [
+                _record("created-new", created="2026-12-22T08:00:00Z"),
+                _record("created-old", created="2026-12-21T08:00:00Z"),
+            ]
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["created-new"]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_yields_when_both_dates_missing() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("undated"),
+                _record("keep", started="2026-12-22T08:00:00Z", created="2026-12-22T08:05:00Z"),
+            ],
+            2: [_record("old", started="2026-12-21T08:00:00Z", created="2026-12-21T08:05:00Z")],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["undated", "keep"]
+    assert seen == [1, 2]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_missing_created_at_does_not_stop() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record("no-created", started="2026-12-22T08:00:00Z"),
+                _record("keep", started="2026-12-22T07:00:00Z", created="2026-12-22T07:05:00Z"),
+            ],
+            2: [_record("old", started="2026-12-21T08:00:00Z", created="2026-12-21T08:05:00Z")],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["no-created", "keep"]
+    assert seen == [1, 2]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_yields_created_before_started() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                _record(
+                    "skew",
+                    started="2026-12-22T08:00:00Z",
+                    created="2026-12-21T08:00:00Z",
+                )
+            ]
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["skew"]
+    assert seen == [1]
+    client.close()
+    http_client.close()
+
+
+def test_iter_activities_since_accepts_other_timezone() -> None:
+    plus_three = timezone(timedelta(hours=3))
+    handler, _seen = _dated_pages(
+        {1: [_record("keep", started="2026-12-22T08:00:00Z", created="2026-12-22T08:05:00Z")]}
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=datetime(2026, 12, 22, 3, 0, tzinfo=plus_three)))
+    assert _ids(activities) == ["keep"]
     client.close()
     http_client.close()
