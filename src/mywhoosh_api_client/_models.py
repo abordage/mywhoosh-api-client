@@ -1,6 +1,5 @@
 """Response models. Unknown fields do not fail validation."""
 
-import math
 import re
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -8,6 +7,8 @@ from enum import StrEnum
 from typing import ClassVar, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+
+from mywhoosh_api_client._payload import finite_number
 
 _DURATION = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)(?:\.(\d+))?$")
 
@@ -58,6 +59,9 @@ class Activity(BaseModel):
 
     Only ``id`` is shown in ``repr``. Duration is the value reported by the
     server and may differ from the duration shown in the official app.
+    ``average_power_watts`` is watts. ``average_heart_rate_bpm`` is beats per
+    minute; zero is ``None``. ``elevation_m`` is elevation gain in metres, not
+    altitude above sea level.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -74,6 +78,9 @@ class Activity(BaseModel):
     distance_km: float | None = Field(default=None, alias="distance", repr=False)
     duration: timedelta | None = Field(default=None, alias="rideDuration", repr=False)
     activity_file_id: str | None = Field(default=None, alias="activityFileId", repr=False)
+    average_power_watts: float | None = Field(default=None, alias="watt", repr=False)
+    average_heart_rate_bpm: float | None = Field(default=None, alias="heartrate", repr=False)
+    elevation_m: float | None = Field(default=None, alias="elevation", repr=False)
 
     @field_validator("sport_type", mode="before")
     @classmethod
@@ -87,20 +94,15 @@ class Activity(BaseModel):
             return None
         return value
 
-    @field_validator("distance_km", mode="before")
+    @field_validator("distance_km", "average_power_watts", "elevation_m", mode="before")
     @classmethod
-    def _distance_km(cls, value: object) -> float | None:
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            raise ValueError("invalid distance")
-        try:
-            number = float(value)
-        except OverflowError:
-            raise ValueError("invalid distance") from None
-        if not math.isfinite(number):
-            raise ValueError("invalid distance")
-        return number
+    def _metric(cls, value: object) -> float | None:
+        return _activity_metric(value, zero_as_none=False)
+
+    @field_validator("average_heart_rate_bpm", mode="before")
+    @classmethod
+    def _heart_rate(cls, value: object) -> float | None:
+        return _activity_metric(value, zero_as_none=True)
 
     @field_validator("duration", mode="before")
     @classmethod
@@ -120,6 +122,17 @@ class Activity(BaseModel):
             return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
         except OverflowError:
             raise ValueError("invalid duration") from None
+
+
+def _activity_metric(value: object, *, zero_as_none: bool) -> float | None:
+    if value is None:
+        return None
+    number = finite_number(value)
+    if number is None:
+        raise ValueError("invalid metric")
+    if zero_as_none and number == 0:
+        return None
+    return number
 
 
 class ActivityPage(BaseModel):
