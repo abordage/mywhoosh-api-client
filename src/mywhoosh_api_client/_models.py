@@ -116,6 +116,52 @@ class Gender(StrEnum):
     UNKNOWN = "unknown"
 
 
+class CalendarEntryType(StrEnum):
+    """Calendar entry type: workout, event, free ride, or unknown."""
+
+    WORKOUT = "workout"
+    EVENT = "event"
+    FREE_RIDE = "free_ride"
+    UNKNOWN = "unknown"
+
+
+class CalendarEntryState(StrEnum):
+    """Calendar entry state: not started, completed, or unknown."""
+
+    NOT_STARTED = "not_started"
+    COMPLETED = "completed"
+    UNKNOWN = "unknown"
+
+
+class CalendarEntry(BaseModel):
+    """One calendar entry. Times are UTC.
+
+    The identifier, workout id, title, description and times are omitted from
+    ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(min_length=1, repr=False)
+    type: CalendarEntryType
+    state: CalendarEntryState
+    workout_id: str | None = Field(default=None, repr=False)
+    title: str | None = Field(default=None, repr=False)
+    description: str | None = Field(default=None, repr=False)
+    starts_at: AwareDatetime = Field(repr=False)
+    ends_at: AwareDatetime | None = Field(default=None, repr=False)
+    tss: float | None = Field(default=None, repr=False)
+    sport_type: str | None = None
+
+    def __repr__(self) -> str:
+        return (
+            "CalendarEntry("
+            f"type={self.type!r}, "
+            f"state={self.state!r}, "
+            f"sport_type={self.sport_type!r})"
+        )
+
+
 class BestPower(BaseModel):
     """Best recorded power for fixed durations. Values are watts.
 

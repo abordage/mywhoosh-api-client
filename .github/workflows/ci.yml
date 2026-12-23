@@ -89,6 +89,7 @@ jobs:
           grep -q '/docs/configuration.md$' sdist-contents.txt
           grep -q '/docs/activities.md$' sdist-contents.txt
           grep -q '/docs/profile.md$' sdist-contents.txt
+          grep -q '/docs/calendar.md$' sdist-contents.txt
           grep -q '/docs/errors.md$' sdist-contents.txt
           if unzip -Z1 dist/*.whl | grep '^tests/' >/dev/null; then
             echo "wheel must not contain tests"
