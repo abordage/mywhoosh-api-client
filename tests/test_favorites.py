@@ -169,6 +169,8 @@ def test_favorite_logs_and_errors_omit_private_fields(
         {"status": True, "data": []},
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId=True)]}},
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId=1.5)]}},
+        {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId="  ")]}},
+        {"status": True, "code": 500, "data": {"listOfFavouriteWorkouts": []}},
     ],
 )
 def test_invalid_favorite_payload_raises_response_error(payload: dict[str, object]) -> None:
@@ -186,11 +188,59 @@ def test_body_code_401_rejects_the_token() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json={"status": True, "code": 401, "data": {"listOfFavouriteWorkouts": []}},
+            json={"status": False, "code": 401, "data": {"listOfFavouriteWorkouts": []}},
         )
 
     client, http_client, _store = _client(handler)
     with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_favorite_workouts()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_401_with_reauth_logs_in_once_more() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "Success": True,
+                    "AccessToken": ACCESS,
+                    "WhooshId": WHOOSH_ID,
+                },
+            )
+        calls["list"] += 1
+        if calls["list"] == 1:
+            return httpx.Response(
+                200,
+                json={"status": False, "code": 401, "data": {"listOfFavouriteWorkouts": []}},
+            )
+        return httpx.Response(200, json=_body())
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client.login(USERNAME, CALLER_VALUE)
+    workouts = client.list_favorite_workouts()
+    assert len(workouts) == 1
+    assert calls == {"login": 2, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_body_code_500_raises_response_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"status": True, "code": 500, "data": {"listOfFavouriteWorkouts": []}},
+        )
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="favorite response failed with code 500"):
         client.list_favorite_workouts()
     client.close()
     http_client.close()

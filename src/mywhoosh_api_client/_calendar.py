@@ -8,9 +8,9 @@ from enum import StrEnum
 from typing import TypeVar
 from urllib.parse import quote
 
-from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
+from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CalendarEntry, CalendarEntryState, CalendarEntryType
-from mywhoosh_api_client._payload import finite_number, int_code, json_object
+from mywhoosh_api_client._payload import checked_envelope, finite_number, json_object, optional_text
 
 CALENDAR_PATH = "/v1/task/date-range-task-list"
 CALENDAR_CREATE_PATH = "/v1/task/create"
@@ -34,7 +34,7 @@ _STATE_MAP = {
 
 def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
     """Return calendar entries from a list response, sorted by start then id."""
-    payload = _checked_envelope(json_object(content, "calendar"))
+    payload = checked_envelope(json_object(content, "calendar"), "calendar")
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ResponseError("calendar response is incomplete: data:dict_type")
@@ -52,7 +52,7 @@ def parse_created_entry(content: bytes) -> CalendarEntry:
         payload = json_object(content, "calendar")
     except ResponseError:
         raise ResponseError(_CREATED_UNKNOWN) from None
-    payload = _checked_envelope(payload)
+    payload = checked_envelope(payload, "calendar")
     try:
         return _parse_entry(payload.get("data"), "data")
     except ResponseError:
@@ -65,20 +65,7 @@ def parse_deleted_entry(content: bytes) -> None:
         payload = json_object(content, "calendar")
     except ResponseError:
         raise ResponseError(_DELETED_UNKNOWN) from None
-    _checked_envelope(payload)
-
-
-def _checked_envelope(payload: dict[str, object]) -> dict[str, object]:
-    code = int_code(payload)
-    if code == 401:
-        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
-    if payload.get("status") is False:
-        if code is None:
-            raise ResponseError("calendar response failed")
-        raise ResponseError(f"calendar response failed with code {code}")
-    if code is not None and code != 200:
-        raise ResponseError(f"calendar response failed with code {code}")
-    return payload
+    checked_envelope(payload, "calendar")
 
 
 def create_workout_body(
@@ -153,12 +140,12 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
     entry_type = _map_enum(item.get("TaskType"), _TYPE_MAP, CalendarEntryType.UNKNOWN)
     state = _map_enum(item.get("TaskState"), _STATE_MAP, CalendarEntryState.UNKNOWN)
     workout_id = _workout_id(item.get("TaskTypeId"), entry_type, f"{prefix}.workout_id")
-    title = _optional_text(item.get("TaskName"), f"{prefix}.title")
-    description = _optional_text(item.get("TaskDescription"), f"{prefix}.description")
+    title = optional_text(item.get("TaskName"), f"{prefix}.title", "calendar")
+    description = optional_text(item.get("TaskDescription"), f"{prefix}.description", "calendar")
     starts_at = _required_time(item.get("TaskStartedTimeEpoc"), f"{prefix}.starts_at")
     ends_at = _optional_end(item.get("TaskEndEpochTime"), f"{prefix}.ends_at")
     tss = _optional_tss(item.get("TSS"), f"{prefix}.tss")
-    sport_type = _optional_text(item.get("SportMode"), f"{prefix}.sport_type")
+    sport_type = optional_text(item.get("SportMode"), f"{prefix}.sport_type", "calendar")
     return CalendarEntry(
         id=entry_id,
         type=entry_type,
@@ -184,15 +171,7 @@ def _map_enum(value: object, mapping: dict[str, _EnumT], unknown: _EnumT) -> _En
 def _workout_id(value: object, entry_type: CalendarEntryType, field: str) -> str | None:
     if entry_type is not CalendarEntryType.WORKOUT:
         return None
-    return _optional_text(value, field)
-
-
-def _optional_text(value: object, field: str) -> str | None:
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        raise ResponseError(f"calendar response is incomplete: {field}")
-    return value
+    return optional_text(value, field, "calendar")
 
 
 def _optional_tss(value: object, field: str) -> float | None:

@@ -6,7 +6,7 @@ import json
 import math
 from typing import TYPE_CHECKING
 
-from mywhoosh_api_client._errors import ResponseError
+from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
 
 if TYPE_CHECKING:
     from pydantic import ValidationError
@@ -54,6 +54,29 @@ def int_code(payload: dict[str, object]) -> int | None:
     if isinstance(code, int) and not isinstance(code, bool):
         return code
     return None
+
+
+def checked_envelope(payload: dict[str, object], kind: str) -> dict[str, object]:
+    """Reject a failed envelope. A body code 401 means the token was rejected."""
+    code = int_code(payload)
+    if code == 401:
+        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
+    if payload.get("status") is False:
+        if code is None:
+            raise ResponseError(f"{kind} response failed")
+        raise ResponseError(f"{kind} response failed with code {code}")
+    if code is not None and code != 200:
+        raise ResponseError(f"{kind} response failed with code {code}")
+    return payload
+
+
+def optional_text(value: object, field: str, kind: str) -> str | None:
+    """Return a string field, or ``None`` when it is missing or empty."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ResponseError(f"{kind} response is incomplete: {field}")
+    return value
 
 
 def finite_number(value: object) -> float | None:
