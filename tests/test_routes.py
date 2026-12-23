@@ -13,6 +13,7 @@ from mywhoosh_api_client import (
     Session,
     TransportError,
 )
+from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._routes import ROUTES_PATH
 from mywhoosh_api_client._session import MemorySessionStore
 
@@ -264,6 +265,63 @@ def test_routes_response_must_be_json() -> None:
 
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError, match="not JSON"):
+        client.list_routes()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_401_rejects_the_token() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"code": 401})
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(AuthenticationError, match="token was rejected"):
+        client.list_routes()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_401_with_reauth_logs_in_once_more() -> None:
+    calls = {"login": 0, "list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "Success": True,
+                    "AccessToken": ACCESS,
+                    "WhooshId": "whoosh-secret-id",
+                },
+            )
+        calls["list"] += 1
+        if calls["list"] == 1:
+            return httpx.Response(200, json={"code": 401})
+        return httpx.Response(200, json=[_world()])
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(
+        http_client=http_client,
+        session_store=store,
+        username=USERNAME,
+        password=CALLER_VALUE,
+    )
+    routes = client.list_routes()
+    assert len(routes) == 1
+    assert calls == {"login": 1, "list": 2}
+    client.close()
+    http_client.close()
+
+
+def test_body_code_500_raises_response_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"code": 500, "status": False})
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ResponseError, match="routes response failed with code 500"):
         client.list_routes()
     client.close()
     http_client.close()

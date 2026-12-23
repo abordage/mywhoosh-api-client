@@ -6,7 +6,7 @@ import json
 
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import Route, RouteType
-from mywhoosh_api_client._payload import finite_number, optional_text
+from mywhoosh_api_client._payload import checked_envelope, finite_number, optional_text
 
 ROUTES_PATH = "/http-service/v1/free-ride/routes"
 _ROUTE_TYPES = {
@@ -26,6 +26,8 @@ def parse_routes(content: bytes) -> tuple[Route, ...]:
         invalid = True
     if invalid:
         raise ResponseError("routes response is not JSON") from None
+    if isinstance(payload, dict):
+        checked_envelope(payload, "routes")
     if not isinstance(payload, list):
         raise ResponseError("routes response is not a list")
     routes: list[Route] = []
