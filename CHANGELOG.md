@@ -5,6 +5,15 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.9.0 (2026-12-23)
+
+### Features
+
+- List custom workouts and workout steps
+  ([#47](https://github.com/abordage/mywhoosh-api-client/pull/47),
+  [`3735962`](https://github.com/abordage/mywhoosh-api-client/commit/3735962362c599dcd1923a6a50da7b384634f880))
+
+
 ## v0.8.0 (2026-12-23)
 
 ### Features
