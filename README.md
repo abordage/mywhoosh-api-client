@@ -66,9 +66,6 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md)
 - [Calendar](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/calendar.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
-- [Security](https://github.com/abordage/mywhoosh-api-client/blob/main/SECURITY.md)
-- [Contributing](https://github.com/abordage/mywhoosh-api-client/blob/main/CONTRIBUTING.md)
-- [Changelog](https://github.com/abordage/mywhoosh-api-client/blob/main/CHANGELOG.md)
 
 ## Credits
 
