@@ -8,10 +8,10 @@
 | `DeviceTrustError` | The device must be approved by email | Approve the device from the email, then log in again with the same store |
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
-| `APIError` | The server returned an unsuccessful HTTP status | Inspect `status_code`. For a profile write, read the profile again if the outcome is unknown |
-| `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on a profile update, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. After `update_profile`, read the profile again |
-| `TransportError` | Timeout, a dropped connection, or a call on a closed client | Open a new client if this one is closed. Retry a read. After `update_profile`, read the profile again |
-| `ResponseError` | The body could not be parsed, or a profile update was not confirmed | Do not retry blindly. Read the profile again after a write |
+| `APIError` | The server returned an unsuccessful HTTP status | Inspect `status_code`. For a profile write, read the profile again if the outcome is unknown. For a calendar write, read the calendar again if the outcome is unknown. HTTP 404 from `delete_calendar_entry` means the entry is missing |
+| `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on a profile or calendar write, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. After `update_profile`, read the profile again. After a calendar write, read the calendar again |
+| `TransportError` | Timeout, a dropped connection, or a call on a closed client | Open a new client if this one is closed. Retry a read. After `update_profile`, read the profile again. After a calendar write, read the calendar again |
+| `ResponseError` | The body could not be parsed, or a profile update was not confirmed | Do not retry blindly. Read the profile again after a profile write. Read the calendar again after a calendar write |
 | `ValueError` | A public argument is invalid | Fix the argument. The message names the argument and does not include the value |
 
 `DeviceTrustError` and `SessionBusyError` are subclasses of `AuthenticationError`. `RateLimitError` is a subclass of `APIError`. All of these except `ValueError` are subclasses of `MyWhooshError`.
@@ -28,6 +28,7 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 | `list_activities`, `iter_activities`, `list_calendar`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | `download_fit` address request and FIT file download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | Profile update | An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. |
+| `schedule_workout`, `delete_calendar_entry` | A write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. With `reauth_on_401=True` it is sent once more after a rejected token, because the server did not apply the first one. After an unknown outcome, read the calendar before retrying. |
 
 The 60 second limit is the sum of waits across all attempts of one request, not the length of one wait. `Retry-After` is honoured when the sum still fits that limit.
 

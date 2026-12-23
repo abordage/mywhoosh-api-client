@@ -7,7 +7,7 @@ import threading
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Self, TypeVar
 
 import httpx
@@ -18,7 +18,17 @@ from mywhoosh_api_client._activities import (
     parse_activities,
     parse_download_url,
 )
-from mywhoosh_api_client._calendar import CALENDAR_PATH, parse_calendar
+from mywhoosh_api_client._calendar import (
+    CALENDAR_CREATE_PATH,
+    CALENDAR_PATH,
+    calendar_entry_path,
+    create_workout_body,
+    duration_seconds,
+    parse_calendar,
+    parse_created_entry,
+    parse_deleted_entry,
+    require_tss,
+)
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
@@ -276,6 +286,106 @@ class Client:
             self._require_ready(token=True)
             return self._with_reauth(lambda: self._read_calendar(start_epoch, end_epoch))
 
+    def schedule_workout(
+        self,
+        workout_id: str,
+        start: datetime,
+        *,
+        title: str,
+        duration: timedelta,
+        description: str | None = None,
+        tss: float = 0,
+    ) -> CalendarEntry:
+        """Place one workout on the calendar and return the entry from the server.
+
+        ``start`` must be a datetime with a timezone. Fractional seconds of
+        ``start`` and ``duration`` are rounded up. ``title`` must be a
+        non-empty string. ``duration`` must be greater than zero. ``tss`` must
+        be a finite number greater than or equal to zero. The app plans a
+        workout for a day and sets the time itself. Do not treat the returned
+        time as a scheduled start.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
+        once more after a rejected token, because the server did not apply
+        the first one. After ``TransportError``, a 5xx ``APIError`` or a
+        ``ResponseError`` that says the entry may have been created, the
+        outcome is unknown: call ``list_calendar`` before retrying.
+
+        Args:
+            workout_id: Workout identifier from an existing calendar entry.
+            start: Aware datetime of the planned day.
+            title: Entry title.
+            duration: Planned duration.
+            description: Optional entry description.
+            tss: Training stress score. Zero is allowed.
+
+        Returns:
+            Calendar entry parsed from the create response.
+
+        Raises:
+            ValueError: An argument is invalid.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 on the write.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The create body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        _require_label("workout_id", workout_id)
+        _require_label("title", title)
+        if description is not None and not isinstance(description, str):
+            raise ValueError("description must be a string or None")
+        start_epoch = _calendar_epoch("start", start)
+        length = duration_seconds(duration)
+        score = require_tss(tss)
+        body = create_workout_body(
+            workout_id,
+            start_epoch,
+            title=title,
+            duration_seconds=length,
+            description=description,
+            tss=score,
+        )
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(lambda: self._create_calendar_entry(body))
+
+    def delete_calendar_entry(self, entry_id: str) -> None:
+        """Delete one calendar entry by id.
+
+        The method deletes the entry with that id, including a completed
+        entry if the server allows it. It does not check the entry state.
+        A missing entry raises ``APIError`` with ``status_code`` 404. After
+        an unknown outcome, HTTP 404 on a later delete means the entry is
+        already gone.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
+        once more after a rejected token, because the server did not apply
+        the first one. After ``TransportError`` or a 5xx ``APIError`` the
+        outcome is unknown: call ``list_calendar`` before retrying.
+
+        Args:
+            entry_id: Calendar entry identifier.
+
+        Raises:
+            ValueError: ``entry_id`` is empty or unsafe for the request path.
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 on the write.
+            APIError: The server returned another unsuccessful HTTP status,
+                including 404 when the entry is missing.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The delete body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        path = calendar_entry_path(entry_id)
+        with self._lock:
+            self._require_ready(token=True)
+            self._with_reauth(lambda: self._delete_calendar_entry(path))
+
     def download_fit(self, activity: Activity) -> bytes:
         """Download the original FIT file of one activity.
 
@@ -473,6 +583,26 @@ class Client:
             retry=RetryPolicy.READ,
         )
         return parse_calendar(response.content)
+
+    def _create_calendar_entry(self, body: dict[str, object]) -> CalendarEntry:
+        response = self._authorized_request(
+            "POST",
+            CALENDAR_CREATE_PATH,
+            json=body,
+            base_url=SERVICE_BASE_URL,
+            retry=RetryPolicy.NEVER,
+        )
+        return parse_created_entry(response.content)
+
+    def _delete_calendar_entry(self, path: str) -> None:
+        response = self._authorized_request(
+            "DELETE",
+            path,
+            json=None,
+            base_url=SERVICE_BASE_URL,
+            retry=RetryPolicy.NEVER,
+        )
+        parse_deleted_entry(response.content)
 
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
         response = self._authorized_request(
