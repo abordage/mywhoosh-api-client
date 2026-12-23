@@ -30,6 +30,7 @@ from mywhoosh_api_client._calendar import (
     parse_deleted_entry,
     require_tss,
 )
+from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_archive, parse_custom_list
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
@@ -56,6 +57,7 @@ from mywhoosh_api_client._models import (
     Activity,
     ActivityPage,
     CalendarEntry,
+    CustomWorkout,
     FavoriteWorkout,
     LoginResult,
     Profile,
@@ -86,6 +88,7 @@ if TYPE_CHECKING:
 DEFAULT_BASE_URL = "https://services.mywhoosh.com"
 SERVICE_BASE_URL = "https://service14.mywhoosh.com"
 FAVORITE_BASE_URL = "https://service20.mywhoosh.com"
+COACHING_BASE_URL = "https://coaching.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
@@ -453,6 +456,30 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(self._read_workouts)
+
+    def list_custom_workouts(self) -> tuple[CustomWorkout, ...]:
+        """Return custom workouts of the logged-in account.
+
+        An empty list is an empty tuple. The ZIP is not downloaded when the
+        server reports a count of zero.
+
+        Returns:
+            Custom workouts.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The custom workout body or the ZIP archive could
+                not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(self._read_custom_workouts)
 
     def schedule_workout(
         self,
@@ -921,6 +948,25 @@ class Client:
             user_agent_prefix=self._user_agent_prefix,
         )
         return parse_workout_catalog(payload)
+
+    def _read_custom_workouts(self) -> tuple[CustomWorkout, ...]:
+        response = self._authorized_request(
+            "GET",
+            CUSTOM_PATH,
+            json=None,
+            base_url=COACHING_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        count, url = parse_custom_list(response.content)
+        if count == 0 or url is None:
+            return ()
+        payload = download_file(
+            self._http,
+            url,
+            timeout=self._timeout,
+            user_agent_prefix=self._user_agent_prefix,
+        )
+        return parse_custom_archive(payload, count)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()

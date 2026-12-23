@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
-Python client for a MyWhoosh account: activities, FIT files, profile, calendar, favorite workouts and the workout catalog.
+Python client for a MyWhoosh account: activities, FIT files, profile, calendar, favorite workouts, the workout catalog and custom workouts.
 
 This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
@@ -61,6 +61,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `add_favorite_workout` | Adds one workout to favorites | Yes |
 | `remove_favorite_workout` | Removes one workout from favorites | Yes |
 | `list_workouts` | Returns the ready-made workout catalog | No |
+| `list_custom_workouts` | Returns custom workouts | No |
 | `schedule_workout` | Places one workout on the calendar | Yes |
 | `delete_calendar_entry` | Deletes one calendar entry by id | Yes |
 

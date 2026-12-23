@@ -25,6 +25,7 @@ PUBLIC = {
     "CalendarEntryState",
     "CalendarEntryType",
     "Client",
+    "CustomWorkout",
     "DeviceTrustError",
     "FavoriteWorkout",
     "FileSessionStore",
@@ -42,6 +43,9 @@ PUBLIC = {
     "SessionStoreError",
     "TransportError",
     "Workout",
+    "WorkoutMessage",
+    "WorkoutStep",
+    "WorkoutStepType",
     "__version__",
 }
 

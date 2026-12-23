@@ -145,10 +145,62 @@ class FavoriteWorkout(BaseModel):
         return "FavoriteWorkout()"
 
 
+class WorkoutStepType(StrEnum):
+    """Workout step type: warm-up, steady, cool-down, free ride, or unknown."""
+
+    WARM_UP = "warm_up"
+    STEADY = "steady"
+    COOL_DOWN = "cool_down"
+    FREE_RIDE = "free_ride"
+    OTHER = "other"
+
+
+class WorkoutMessage(BaseModel):
+    """One step message. ``offset`` is seconds from the start of the step.
+
+    The text is omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    text: str = Field(min_length=1, repr=False)
+    offset: timedelta
+
+    def __repr__(self) -> str:
+        return f"WorkoutMessage(offset={self.offset!r})"
+
+
+class WorkoutStep(BaseModel):
+    """One workout step. Power values are fractions of FTP.
+
+    Message texts are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    step_type: WorkoutStepType
+    duration: timedelta
+    power_start: float | None = None
+    power_end: float | None = None
+    cadence_rpm: int | None = None
+    messages: tuple[WorkoutMessage, ...] = Field(default=(), repr=False)
+
+    def __repr__(self) -> str:
+        return (
+            "WorkoutStep("
+            f"step_type={self.step_type!r}, "
+            f"duration={self.duration!r}, "
+            f"power_start={self.power_start!r}, "
+            f"power_end={self.power_end!r}, "
+            f"cadence_rpm={self.cadence_rpm!r})"
+        )
+
+
 class Workout(BaseModel):
     """One catalog workout. Duration is a ``timedelta``.
 
-    The identifier, title, description and ``tss`` are omitted from ``repr``.
+    The identifier, title, description, ``tss``, ``intensity_factor`` and steps
+    are omitted from ``repr``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
@@ -159,9 +211,32 @@ class Workout(BaseModel):
     duration: timedelta
     tss: float | None = Field(default=None, repr=False)
     category: str = Field(min_length=1)
+    intensity_factor: float | None = Field(default=None, repr=False)
+    steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
     def __repr__(self) -> str:
         return f"Workout(duration={self.duration!r}, category={self.category!r})"
+
+
+class CustomWorkout(BaseModel):
+    """One custom workout. Duration is a ``timedelta``.
+
+    The identifier, title, description, ``tss``, ``intensity_factor`` and steps
+    are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    workout_id: str = Field(min_length=1, repr=False)
+    title: str = Field(min_length=1, repr=False)
+    description: str | None = Field(default=None, repr=False)
+    duration: timedelta
+    tss: float | None = Field(default=None, repr=False)
+    intensity_factor: float | None = Field(default=None, repr=False)
+    steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
+
+    def __repr__(self) -> str:
+        return f"CustomWorkout(duration={self.duration!r})"
 
 
 class CalendarEntry(BaseModel):
