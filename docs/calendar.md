@@ -19,7 +19,7 @@ for entry in client.list_calendar(start, end):
 
 An empty period returns an empty tuple.
 
-For a planned entry the day is significant. The app sets the time.
+The app plans a workout for a day and sets the time itself. Do not treat the time of a planned entry as a scheduled start.
 
 ## Fields
 
@@ -36,7 +36,7 @@ For a planned entry the day is significant. The app sets the time.
 | `CalendarEntry.tss` | training stress score |
 | `CalendarEntry.sport_type` | text |
 
-A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` when the server has no end. An unknown type or state is `unknown`. An invalid time or score raises `ResponseError` that names the field and does not include the value.
+A missing or empty text field is `None`. `tss` keeps zero. `ends_at` is `None` when the server has no end. An unknown type or state is `unknown`. An invalid field raises `ResponseError` that names the field and does not include the value.
 
 The identifier, workout id, title, description, times and `tss` are omitted from `repr`.
 

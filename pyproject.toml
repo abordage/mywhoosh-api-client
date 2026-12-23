@@ -52,6 +52,7 @@ dev = [
     "pytest>=8",
     "pytest-cov>=7.1.0",
     "ruff>=0.16",
+    "tzdata>=2025.2; sys_platform == 'win32'",
 ]
 
 [tool.ruff]
