@@ -82,16 +82,17 @@ def parse_deleted_entry(content: bytes) -> None:
 
 
 def missing_calendar_entry(status_code: int, content: bytes) -> bool:
-    """Return True when HTTP 404 means the calendar entry is already gone."""
+    """Return True when HTTP 404 means the calendar entry is already gone.
+
+    The body must be a JSON object with ``code`` 404 and ``status`` false.
+    """
     if status_code != 404:
         return False
-    payload: object | None = None
-    invalid = False
     try:
         payload = json.loads(content)
     except (ValueError, RecursionError):
-        invalid = True
-    if invalid or not isinstance(payload, dict):
+        return False
+    if not isinstance(payload, dict):
         return False
     code = payload.get("code")
     return (
