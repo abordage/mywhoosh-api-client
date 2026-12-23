@@ -80,6 +80,8 @@ gh pr merge N --squash --body "BREAKING CHANGE: ..."
 Start the Release workflow by hand on `main`.
 It writes the next version into `pyproject.toml` and `uv.lock`, updates
 `CHANGELOG.md` and opens a pull request titled `chore(release): prepare X.Y.Z`.
+The changelog is built from `templates/CHANGELOG.md.j2`. `BREAKING CHANGE:`
+lines go into the Breaking Changes section.
 GitHub holds the checks on that pull request until a maintainer selects
 Approve workflows to run. After the squash merge, the same workflow tags
 `vX.Y.Z`, publishes the GitHub release as a draft with `uv.lock`, then
