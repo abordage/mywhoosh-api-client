@@ -13,6 +13,7 @@ from mywhoosh_api_client._errors import (
     SessionBusyError,
     SessionStoreError,
     TransportError,
+    WorkoutNotFoundError,
 )
 from mywhoosh_api_client._models import (
     Activity,
@@ -64,6 +65,7 @@ __all__ = [
     "TransportError",
     "Workout",
     "WorkoutMessage",
+    "WorkoutNotFoundError",
     "WorkoutStep",
     "WorkoutStepType",
     "__version__",

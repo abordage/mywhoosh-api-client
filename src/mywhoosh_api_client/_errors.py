@@ -51,6 +51,10 @@ class ResponseError(MyWhooshError):
     """The server returned a response that could not be parsed."""
 
 
+class WorkoutNotFoundError(MyWhooshError):
+    """The custom workout is not in the current list."""
+
+
 class TokenRejectedError(Exception):
     """Internal signal that the stored token was rejected."""
 

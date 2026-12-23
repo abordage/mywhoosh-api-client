@@ -107,7 +107,7 @@ A steady step uses one power for both ends. A warm-up or cool-down uses the star
 
 ## Custom workouts
 
-`list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded.
+`list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded. After a write the archive is rebuilt. If the download returns HTTP 404, the library reads the list again and waits for the new archive for up to several seconds.
 
 ```python
 for workout in client.list_custom_workouts():
@@ -127,3 +127,84 @@ for workout in client.list_custom_workouts():
 A missing or empty description is `None`. A missing `tss` or intensity factor is `None`. Duration zero is kept: an unfinished custom workout does not hide the rest of the list.
 
 The signed ZIP address is not written to the library log. `httpx` at INFO writes request URLs, including that signed address.
+
+## Create, update and delete custom workouts
+
+`create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
+
+`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. After a write the archive is rebuilt, and a later read waits for it for up to several seconds. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error.
+
+`None` leaves a field unchanged. `description=""` clears the description. New steps replace the old steps as a whole. Settings of the old steps that the library does not expose are reset.
+
+| Step type | Power |
+| --- | --- |
+| `WARM_UP`, `COOL_DOWN` | both `power_start` and `power_end` |
+| `STEADY` | both powers, and they must be equal |
+| `FREE_RIDE` | both powers `None` |
+| `OTHER` | not accepted |
+
+`duration` is whole seconds greater than zero. A message offset is whole seconds from zero to the step duration.
+
+### Create
+
+```python
+from datetime import timedelta
+
+from mywhoosh_api_client import WorkoutMessage, WorkoutStep, WorkoutStepType
+
+created = client.create_custom_workout(
+    title="Sweet spot",
+    description="Sweet spot",
+    steps=(
+        WorkoutStep(
+            step_type=WorkoutStepType.WARM_UP,
+            duration=timedelta(seconds=300),
+            power_start=0.5,
+            power_end=0.7,
+        ),
+        WorkoutStep(
+            step_type=WorkoutStepType.STEADY,
+            duration=timedelta(seconds=120),
+            power_start=0.8,
+            power_end=0.8,
+            cadence_rpm=90,
+            messages=(
+                WorkoutMessage(
+                    text="Hold a steady cadence",
+                    offset=timedelta(seconds=10),
+                ),
+            ),
+        ),
+        WorkoutStep(
+            step_type=WorkoutStepType.FREE_RIDE,
+            duration=timedelta(seconds=60),
+        ),
+        WorkoutStep(
+            step_type=WorkoutStepType.COOL_DOWN,
+            duration=timedelta(seconds=180),
+            power_start=0.6,
+            power_end=0.4,
+        ),
+    ),
+)
+```
+
+### Update
+
+Take the steps from `list_custom_workouts`, replace one with `model_copy`, and send the whole set.
+
+```python
+workout = next(item for item in client.list_custom_workouts() if item.title == "Sweet spot")
+steps = list(workout.steps)
+steps[1] = steps[1].model_copy(update={"power_start": 0.9, "power_end": 0.9})
+client.update_custom_workout(workout.workout_id, steps=steps)
+client.update_custom_workout(workout.workout_id, title="Sweet spot 90")
+```
+
+### Delete
+
+```python
+client.delete_custom_workout(workout.workout_id)
+```
+
+After `TransportError`, a 5xx `APIError` or a `ResponseError` from the write the outcome is unknown: call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout.

@@ -243,10 +243,94 @@ def test_broken_zip_raises_response_error() -> None:
 
 
 def test_zip_forbidden_raises_api_error() -> None:
-    client, http_client, _store = _client(_handler(zip_status=403))
+    calls = {"list": 0, "zip": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH:
+            calls["list"] += 1
+            return httpx.Response(200, json=_list_body())
+        if str(request.url) == ZIP_URL:
+            calls["zip"] += 1
+            return httpx.Response(403, content=b"denied")
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    client, http_client, _store = _client(handler)
     with pytest.raises(APIError) as caught:
         client.list_custom_workouts()
     assert caught.value.status_code == 403
+    assert calls == {"list": 1, "zip": 1}
+    client.close()
+    http_client.close()
+
+
+def test_list_not_found_is_not_retried() -> None:
+    calls = {"list": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH:
+            calls["list"] += 1
+            return httpx.Response(404)
+        raise AssertionError("zip must not be downloaded")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as caught:
+        client.list_custom_workouts()
+    assert caught.value.status_code == 404
+    assert calls["list"] == 1
+    client.close()
+    http_client.close()
+
+
+def test_missing_archive_rereads_list_and_new_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
+    first_url = ZIP_URL
+    second_url = "https://cdn.example.test/custom-secret-2.zip"
+    list_calls = 0
+    zip_calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal list_calls
+        if request.url.path == CUSTOM_PATH:
+            list_calls += 1
+            url = first_url if list_calls == 1 else second_url
+            return httpx.Response(200, json=_list_body(url=url))
+        if str(request.url) in {first_url, second_url}:
+            assert "Authorization" not in request.headers
+            zip_calls.append(str(request.url))
+            if str(request.url) == first_url:
+                return httpx.Response(404)
+            return httpx.Response(200, content=_zip_bytes())
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    client, http_client, _store = _client(handler)
+    workouts = client.list_custom_workouts()
+    assert len(workouts) == 1
+    assert list_calls == 2
+    assert zip_calls == [first_url, second_url]
+    client.close()
+    http_client.close()
+
+
+def test_missing_archive_stops_after_five_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", sleeps.append)
+    calls = {"list": 0, "zip": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH:
+            calls["list"] += 1
+            return httpx.Response(200, json=_list_body())
+        if str(request.url) == ZIP_URL:
+            calls["zip"] += 1
+            return httpx.Response(404)
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(APIError) as caught:
+        client.list_custom_workouts()
+    assert caught.value.status_code == 404
+    assert calls == {"list": 5, "zip": 5}
+    assert sleeps == [0.5, 1.0, 2.0, 4.0]
     client.close()
     http_client.close()
 
