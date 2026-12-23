@@ -138,6 +138,16 @@ def _ok_handler(
     return handler
 
 
+def test_download_fit_accepts_activity_file_id() -> None:
+    seen: dict[str, object] = {}
+    client, http_client, _store = _client(_ok_handler(seen))
+    payload = client.download_fit(FILE_ID)
+    assert payload == FIT
+    assert seen["download_body"] == {"key": WHOOSH_ID, "fileId": FILE_ID}
+    client.close()
+    http_client.close()
+
+
 def test_download_fit_returns_the_original_bytes() -> None:
     seen: dict[str, object] = {}
     client, http_client, _store = _client(_ok_handler(seen))
@@ -205,6 +215,10 @@ def test_missing_file_id_does_not_send_a_request() -> None:
         client.download_fit(_activity(activityFileId=""))
     with pytest.raises(ValueError, match="activity_file_id"):
         client.download_fit(_activity(activityFileId=None))
+    with pytest.raises(ValueError, match="activity_file_id"):
+        client.download_fit("")
+    with pytest.raises(ValueError, match="Activity or activity_file_id"):
+        client.download_fit(1)  # type: ignore[arg-type]
     assert calls["count"] == 0
     client.close()
     http_client.close()
@@ -218,6 +232,8 @@ def test_missing_token_does_not_send_a_request() -> None:
         return httpx.Response(500)
 
     client, http_client, _store = _client(handler, token=None)
+    with pytest.raises(ValueError, match="activity_file_id"):
+        client.download_fit("")
     with pytest.raises(AuthenticationError, match="token is missing"):
         client.download_fit(_activity())
     assert calls["count"] == 0

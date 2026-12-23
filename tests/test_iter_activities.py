@@ -535,6 +535,46 @@ def test_iter_activities_since_yields_created_before_started() -> None:
     http_client.close()
 
 
+def test_iter_activities_since_keeps_records_with_invalid_dates() -> None:
+    handler, seen = _dated_pages(
+        {
+            1: [
+                {
+                    "id": "bad-started",
+                    "title": "Morning ride",
+                    "startDatetime": "not-a-date",
+                    "createdAt": "2026-12-22T08:05:00Z",
+                },
+                {
+                    "id": "bad-both",
+                    "title": "Morning ride",
+                    "startDatetime": "also-bad",
+                    "createdAt": "still-bad",
+                },
+                {
+                    "id": "bad-created",
+                    "title": "Morning ride",
+                    "startDatetime": "2026-12-22T07:00:00Z",
+                    "createdAt": "bad-created-at",
+                },
+            ],
+            2: [
+                _record("old", started="2026-12-21T08:00:00Z", created="2026-12-21T08:05:00Z"),
+            ],
+        }
+    )
+    client, http_client = _client(handler)
+    activities = list(client.iter_activities(since=SINCE))
+    assert _ids(activities) == ["bad-started", "bad-both", "bad-created"]
+    assert activities[0].started_at is None
+    assert activities[1].started_at is None
+    assert activities[1].created_at is None
+    assert activities[2].created_at is None
+    assert seen == [1, 2]
+    client.close()
+    http_client.close()
+
+
 def test_iter_activities_since_accepts_other_timezone() -> None:
     plus_three = timezone(timedelta(hours=3))
     handler, _seen = _dated_pages(

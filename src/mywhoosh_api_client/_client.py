@@ -289,7 +289,8 @@ class Client:
         activities. A page after the last page raises ``ResponseError``. Use
         ``iter_activities`` to read the full list. ``distance_km`` is
         kilometres. ``duration`` is the server value and may differ from the
-        duration shown in the official app.
+        duration shown in the official app. An invalid optional field becomes
+        ``None``; a missing or invalid ``id`` still raises ``ResponseError``.
 
         Args:
             page: Page number, starting at 1.
@@ -803,22 +804,25 @@ class Client:
             self._prepare()
             self._with_reauth(lambda: self._delete_calendar_entry(path))
 
-    def download_fit(self, activity: Activity) -> bytes:
+    def download_fit(self, activity: Activity | str) -> bytes:
         """Download the original FIT file of one activity.
 
-        ``activity.activity_file_id`` must be present. The session must contain
-        ``whoosh_id``. The file host does not receive the access token. Only the
-        FIT header size and the declared length are checked. The CRC is not
-        checked. The returned bytes are the original file.
+        ``activity`` is an ``Activity`` or a string ``activity_file_id``. The
+        string is not ``Activity.id``. An ``Activity`` must have
+        ``activity_file_id``. The session must contain ``whoosh_id``. The file
+        host does not receive the access token. Only the FIT header size and
+        the declared length are checked. The CRC is not checked. The returned
+        bytes are the original file.
 
         Args:
-            activity: Activity whose FIT file should be downloaded.
+            activity: Activity or ``activity_file_id`` of the FIT file.
 
         Returns:
             Original FIT bytes.
 
         Raises:
-            ValueError: The activity has no ``activity_file_id``.
+            ValueError: ``activity`` is not an ``Activity`` or a non-empty
+                string, or the activity has no ``activity_file_id``.
             AuthenticationError: The token or ``whoosh_id`` is missing, the
                 token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
@@ -829,9 +833,7 @@ class Client:
             ResponseError: The file address or the FIT body could not be used.
             SessionStoreError: The session could not be read or written.
         """
-        file_id = activity.activity_file_id
-        if file_id is None or file_id == "":
-            raise ValueError("activity has no activity_file_id")
+        file_id = _fit_file_id(activity)
         with self._lock:
             self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._read_fit(file_id))
@@ -1463,6 +1465,19 @@ def _require_credentials(
     if not isinstance(password, str) or password == "":
         raise ValueError("password must be a non-empty string")
     return username, password
+
+
+def _fit_file_id(activity: object) -> str:
+    if isinstance(activity, str):
+        if activity == "":
+            raise ValueError("activity_file_id must be a non-empty string")
+        return activity
+    if not isinstance(activity, Activity):
+        raise ValueError("activity must be an Activity or activity_file_id")
+    file_id = activity.activity_file_id
+    if file_id is None or file_id == "":
+        raise ValueError("activity has no activity_file_id")
+    return file_id
 
 
 def _require_title(value: object) -> None:
