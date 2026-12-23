@@ -94,8 +94,8 @@ def test_list_favorite_workouts_keeps_server_order() -> None:
 
     client, http_client, _store = _client(handler)
     workouts = client.list_favorite_workouts()
-    assert [workout.workout_id for workout in workouts] == ["7", "42"]
-    assert workouts[1] == FavoriteWorkout(workout_id=WORKOUT_ID, title=TITLE)
+    assert [workout.id for workout in workouts] == ["7", "42"]
+    assert workouts[1] == FavoriteWorkout(id=WORKOUT_ID, title=TITLE)
     assert seen["host"] == "service20.mywhoosh.com"
     assert seen["path"] == FAVORITE_PATH
     assert seen["method"] == "POST"
@@ -112,7 +112,7 @@ def test_list_favorite_workouts_treats_empty_title_as_missing() -> None:
 
     client, http_client, _store = _client(handler)
     workouts = client.list_favorite_workouts()
-    assert workouts == (FavoriteWorkout(workout_id=WORKOUT_ID, title=None),)
+    assert workouts == (FavoriteWorkout(id=WORKOUT_ID, title=None),)
     client.close()
     http_client.close()
 
@@ -128,9 +128,10 @@ def test_list_favorite_workouts_accepts_empty_list() -> None:
 
 
 def test_repr_omits_private_favorite_fields() -> None:
-    workout = FavoriteWorkout(workout_id=WORKOUT_ID, title=TITLE)
+    workout = FavoriteWorkout(id=WORKOUT_ID, title=TITLE)
     text = repr(workout)
-    assert WORKOUT_ID not in text
+    assert text == f"FavoriteWorkout(id={WORKOUT_ID!r})"
+    assert str(workout) == f"id={WORKOUT_ID!r}"
     assert TITLE not in text
 
 

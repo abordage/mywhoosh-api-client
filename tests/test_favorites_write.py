@@ -41,7 +41,7 @@ NEW_TITLE = "Secret catalog title"
 
 def _catalog(workout_id: str = OTHER_ID, title: str = NEW_TITLE) -> Workout:
     return Workout(
-        workout_id=workout_id,
+        id=workout_id,
         title=title,
         duration=timedelta(hours=1),
         category="Endurance",
@@ -181,8 +181,8 @@ def test_add_favorite_workout_appends_numeric_id_and_returns_reread_list() -> No
     ]
     assert server.uploads == [favorite_upload_bytes(expected)]
     assert workouts == (
-        FavoriteWorkout(workout_id=WORKOUT_ID, title=TITLE),
-        FavoriteWorkout(workout_id=OTHER_ID, title=NEW_TITLE),
+        FavoriteWorkout(id=WORKOUT_ID, title=TITLE),
+        FavoriteWorkout(id=OTHER_ID, title=NEW_TITLE),
     )
     assert server.reads == 2
     assert server.writes == 1
@@ -270,7 +270,7 @@ def test_remove_favorite_workout_writes_remaining_items() -> None:
     client, http_client, _store = _client(server.handler)
     workouts = client.remove_favorite_workout(OTHER_ID)
     assert server.uploads == [favorite_upload_bytes([_item()])]
-    assert workouts == (FavoriteWorkout(workout_id=WORKOUT_ID, title=TITLE),)
+    assert workouts == (FavoriteWorkout(id=WORKOUT_ID, title=TITLE),)
     client.close()
     http_client.close()
 
@@ -289,7 +289,7 @@ def test_remove_missing_favorite_workout_does_not_write() -> None:
     server = _Favorites()
     client, http_client, _store = _client(server.handler)
     workouts = client.remove_favorite_workout(OTHER_ID)
-    assert workouts == (FavoriteWorkout(workout_id=WORKOUT_ID, title=TITLE),)
+    assert workouts == (FavoriteWorkout(id=WORKOUT_ID, title=TITLE),)
     assert server.writes == 0
     client.close()
     http_client.close()
@@ -312,7 +312,7 @@ def test_broken_favorite_item_does_not_write() -> None:
     "workout",
     [
         "42",
-        CustomWorkout(workout_id=OTHER_ID, title=NEW_TITLE, duration=timedelta(hours=1)),
+        CustomWorkout(id=OTHER_ID, title=NEW_TITLE, duration=timedelta(hours=1)),
         _catalog("42a"),
         _catalog(" 42"),
         _catalog("042"),
@@ -427,7 +427,7 @@ def test_add_favorite_workout_retries_once_after_rejected_token() -> None:
     )
     client.login(USERNAME, CALLER_VALUE)
     workouts = client.add_favorite_workout(_catalog())
-    assert [workout.workout_id for workout in workouts] == [WORKOUT_ID, OTHER_ID]
+    assert [workout.id for workout in workouts] == [WORKOUT_ID, OTHER_ID]
     assert calls["login"] == 2
     assert server.reads == 3
     assert server.writes == 2

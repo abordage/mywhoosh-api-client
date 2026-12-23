@@ -48,7 +48,7 @@ def parse_workout_catalog(payload: bytes) -> tuple[Workout, ...]:
         seen.add(record.workout_id)
         workouts.append(
             Workout(
-                workout_id=record.workout_id,
+                id=record.workout_id,
                 title=record.title,
                 description=record.description,
                 duration=record.duration,

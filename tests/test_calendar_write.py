@@ -18,6 +18,7 @@ from mywhoosh_api_client import (
     CustomWorkout,
     ResponseError,
     Session,
+    SportType,
     TransportError,
     Workout,
 )
@@ -101,7 +102,7 @@ def _ok(data: object) -> dict[str, object]:
 
 def _workout(**overrides: object) -> Workout:
     payload: dict[str, object] = {
-        "workout_id": WORKOUT_ID,
+        "id": WORKOUT_ID,
         "title": TITLE,
         "description": DESCRIPTION,
         "duration": DURATION,
@@ -114,7 +115,7 @@ def _workout(**overrides: object) -> Workout:
 
 def _custom(**overrides: object) -> CustomWorkout:
     payload: dict[str, object] = {
-        "workout_id": WORKOUT_ID,
+        "id": WORKOUT_ID,
         "title": TITLE,
         "description": DESCRIPTION,
         "duration": DURATION,
@@ -135,7 +136,7 @@ def _entry(**overrides: object) -> CalendarEntry:
         "starts_at": START,
         "ends_at": START + DURATION,
         "tss": 42,
-        "sport_type": "E_Cycling",
+        "sport_type": SportType.CYCLING,
     }
     payload.update(overrides)
     return CalendarEntry.model_validate(payload)
@@ -212,7 +213,7 @@ def test_schedule_workout_rounds_fractional_start_and_duration_up() -> None:
         (_entry(workout_id=None), START, "workout_id"),
         (_entry(title=None), START, "title"),
         (_entry(ends_at=None), START, "ends_at"),
-        (_entry(sport_type="E_Running"), START, "sport_type"),
+        (_entry(sport_type=SportType.UNKNOWN), START, "sport_type"),
         (_entry(ends_at=START), START, "duration"),
     ],
 )

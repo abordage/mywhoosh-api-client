@@ -137,7 +137,7 @@ def test_list_custom_workouts_reads_one_object_per_file() -> None:
     workouts = client.list_custom_workouts()
     assert workouts == (
         CustomWorkout(
-            workout_id=WORKOUT_ID,
+            id=WORKOUT_ID,
             title=TITLE,
             description=DESCRIPTION,
             duration=timedelta(seconds=60),
@@ -199,7 +199,7 @@ def test_case_insensitive_step_fields_and_warmup_powers() -> None:
         ]
     )
     workout = parse_custom_archive(archive, 1)[0]
-    assert workout.workout_id == "7"
+    assert workout.id == "7"
     assert workout.steps[0].step_type is WorkoutStepType.WARM_UP
     assert workout.steps[0].power_start == 0.4
     assert workout.steps[0].power_end == 0.6
@@ -339,7 +339,7 @@ def test_missing_archive_stops_after_five_attempts(monkeypatch: pytest.MonkeyPat
 
 def test_repr_omits_private_custom_fields() -> None:
     workout = CustomWorkout(
-        workout_id=WORKOUT_ID,
+        id=WORKOUT_ID,
         title=TITLE,
         description=DESCRIPTION,
         duration=timedelta(seconds=60),
@@ -356,7 +356,8 @@ def test_repr_omits_private_custom_fields() -> None:
         ),
     )
     text = repr(workout) + repr(workout.steps[0]) + repr(workout.steps[0].messages[0])
-    assert WORKOUT_ID not in text
+    assert repr(workout) == f"CustomWorkout(id={WORKOUT_ID!r})"
+    assert str(workout) == f"id={WORKOUT_ID!r}"
     assert TITLE not in text
     assert DESCRIPTION not in text
     assert MESSAGE not in text

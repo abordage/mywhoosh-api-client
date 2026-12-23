@@ -90,8 +90,8 @@ def _parse_step(item: dict[str, object], prefix: str, kind: str) -> WorkoutStep:
 
 def _step_type(value: object) -> WorkoutStepType:
     if not isinstance(value, str) or value == "":
-        return WorkoutStepType.OTHER
-    return _STEP_TYPES.get(value.casefold(), WorkoutStepType.OTHER)
+        return WorkoutStepType.UNKNOWN
+    return _STEP_TYPES.get(value.casefold(), WorkoutStepType.UNKNOWN)
 
 
 def _powers(
@@ -100,7 +100,7 @@ def _powers(
     prefix: str,
     kind: str,
 ) -> tuple[float | None, float | None]:
-    if step_type is WorkoutStepType.FREE_RIDE or step_type is WorkoutStepType.OTHER:
+    if step_type is WorkoutStepType.FREE_RIDE or step_type is WorkoutStepType.UNKNOWN:
         return None, None
     if step_type is WorkoutStepType.STEADY:
         power = _power(item.get("power"), f"{prefix}.power", kind)

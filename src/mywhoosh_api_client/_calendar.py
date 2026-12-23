@@ -15,6 +15,7 @@ from mywhoosh_api_client._models import (
     CalendarEntryState,
     CalendarEntryType,
     CustomWorkout,
+    SportType,
     Workout,
 )
 from mywhoosh_api_client._payload import (
@@ -42,6 +43,9 @@ _TYPE_MAP = {
 _STATE_MAP = {
     "E_NotStarted": CalendarEntryState.NOT_STARTED,
     "E_Completed": CalendarEntryState.COMPLETED,
+}
+_SPORT_MAP = {
+    CALENDAR_SPORT_MODE: SportType.CYCLING,
 }
 
 
@@ -107,11 +111,13 @@ def schedule_workout_body(workout: object, start_epoch: int) -> dict[str, object
     """Check one workout and return the create body for ``start_epoch``."""
     if isinstance(workout, CalendarEntry):
         length = duration_seconds(_entry_duration(workout))
+        workout_id = workout.workout_id
     elif isinstance(workout, Workout | CustomWorkout):
         length = duration_seconds(workout.duration)
+        workout_id = workout.id
     else:
         raise ValueError("workout must be a Workout, CustomWorkout or CalendarEntry")
-    workout_id, title = workout.workout_id, workout.title
+    title = workout.title
     if workout_id is None:
         raise ValueError("workout_id is missing")
     if workout_id.strip() != workout_id or workout_id == "":
@@ -142,8 +148,8 @@ def _entry_duration(entry: CalendarEntry) -> timedelta:
     """Return the duration of a cycling workout entry."""
     if entry.type is not CalendarEntryType.WORKOUT:
         raise ValueError("workout must be a calendar workout entry")
-    if entry.sport_type not in {None, CALENDAR_SPORT_MODE}:
-        raise ValueError("sport_type must be E_Cycling or None")
+    if entry.sport_type not in {None, SportType.CYCLING}:
+        raise ValueError("sport_type must be cycling or None")
     if entry.ends_at is None:
         raise ValueError("ends_at is missing")
     return entry.ends_at - entry.starts_at
@@ -196,7 +202,7 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
     starts_at = _required_time(item.get("TaskStartedTimeEpoc"), f"{prefix}.starts_at")
     ends_at = _optional_end(item.get("TaskEndEpochTime"), f"{prefix}.ends_at")
     tss = optional_number(item.get("TSS"), f"{prefix}.tss", "calendar")
-    sport_type = optional_text(item.get("SportMode"), f"{prefix}.sport_type", "calendar")
+    sport_type = _sport_type(item.get("SportMode"), prefix)
     return CalendarEntry(
         id=entry_id,
         type=entry_type,
@@ -209,6 +215,16 @@ def _parse_entry(item: object, prefix: str) -> CalendarEntry:
         tss=tss,
         sport_type=sport_type,
     )
+
+
+def _sport_type(value: object, prefix: str) -> SportType | None:
+    name = optional_text(value, f"{prefix}.sport_type", "calendar")
+    if name is None:
+        return None
+    mapped = _SPORT_MAP.get(name)
+    if mapped is not None:
+        return mapped
+    return SportType.UNKNOWN
 
 
 def _map_enum(value: object, mapping: dict[str, _EnumT], unknown: _EnumT) -> _EnumT:

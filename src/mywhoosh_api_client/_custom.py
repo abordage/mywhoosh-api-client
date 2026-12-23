@@ -76,7 +76,7 @@ def custom_workout_from_record(item: dict[str, object]) -> CustomWorkout:
 
 def _public_workout(record: WorkoutRecord) -> CustomWorkout:
     return CustomWorkout(
-        workout_id=record.workout_id,
+        id=record.workout_id,
         title=record.title,
         description=record.description,
         duration=record.duration,

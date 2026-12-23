@@ -6,26 +6,26 @@
 
 ```python
 for workout in client.list_favorite_workouts():
-    print(workout.workout_id, workout.title)
+    print(workout.id, workout.title)
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `FavoriteWorkout.workout_id` | workout identifier, string |
+| `FavoriteWorkout.id` | workout identifier, string |
 | `FavoriteWorkout.title` | text |
 
 A missing or empty title is `None`. A missing identifier raises `ResponseError` that names the field and does not include the value.
 
 The request address contains `whoosh_id`. The library log does not write that address. `httpx` at INFO writes request URLs, so leave `httpx` below INFO if the log must not contain `whoosh_id`.
 
-`add_favorite_workout` adds one catalog workout to favorites. Pass the catalog `Workout`. `remove_favorite_workout` removes one workout by id. Both return the list read back from the server. `workout_id` must be a decimal number without leading zeros and at most 19 digits.
+`add_favorite_workout` adds one catalog workout to favorites. Pass the catalog `Workout`. `remove_favorite_workout` removes one workout by id. Both return the list read back from the server. The workout id must be a decimal number without leading zeros and at most 19 digits.
 
 The server stores the favorite list as a whole. A change made in the official app between the read and the write is lost. Close the app before calling these methods. After `TransportError` or a 5xx `APIError` the outcome is unknown: call `list_favorite_workouts`.
 
 ```python
-workout = next(item for item in client.list_workouts() if item.workout_id == "42")
+workout = next(item for item in client.list_workouts() if item.id == "42")
 client.add_favorite_workout(workout)
-client.remove_favorite_workout(workout.workout_id)
+client.remove_favorite_workout(workout.id)
 ```
 
 If the workout is already a favorite, `add_favorite_workout` does not write. If it is already absent, `remove_favorite_workout` does not write. Removing the only favorite writes an empty list.
@@ -35,10 +35,10 @@ If the workout is already a favorite, `add_favorite_workout` does not write. If 
 `list_workouts` returns the ready-made workouts. The library does not cache the catalog. The download is about 1.5 MB. Keep the result if you need it more than once.
 
 ```python
-favorites = {item.workout_id: item for item in client.list_favorite_workouts()}
+favorites = {item.id: item for item in client.list_favorite_workouts()}
 for workout in client.list_workouts():
-    if workout.workout_id in favorites:
-        print(workout.workout_id, workout.title, workout.duration, workout.tss)
+    if workout.id in favorites:
+        print(workout.id, workout.title, workout.duration, workout.tss)
 ```
 
 A favorite can be placed on a day with `schedule_workout`. Pass the catalog `Workout`. `tss=None` is sent as 0. The app may write a slightly different TSS to the calendar.
@@ -49,9 +49,9 @@ The second example places one workout on the calendar: the first favorite. Each 
 from datetime import UTC, datetime
 
 start = datetime(2026, 12, 24, tzinfo=UTC)
-favorites = {item.workout_id for item in client.list_favorite_workouts()}
+favorites = {item.id for item in client.list_favorite_workouts()}
 for workout in client.list_workouts():
-    if workout.workout_id not in favorites:
+    if workout.id not in favorites:
         continue
     client.schedule_workout(workout, start)
     break
@@ -59,7 +59,7 @@ for workout in client.list_workouts():
 
 | Field | Meaning |
 | --- | --- |
-| `Workout.workout_id` | workout identifier, string |
+| `Workout.id` | workout identifier, string |
 | `Workout.title` | text |
 | `Workout.description` | text |
 | `Workout.duration` | `timedelta` |
@@ -87,7 +87,7 @@ if profile.ftp_watts is not None:
 
 | Field | Meaning |
 | --- | --- |
-| `WorkoutStep.step_type` | `warm_up`, `steady`, `cool_down`, `free_ride`, or `other` |
+| `WorkoutStep.step_type` | `warm_up`, `steady`, `cool_down`, `free_ride`, or `unknown` |
 | `WorkoutStep.duration` | `timedelta` |
 | `WorkoutStep.power_start` | FTP fraction at the start, or `None` |
 | `WorkoutStep.power_end` | FTP fraction at the end, or `None` |
@@ -96,7 +96,7 @@ if profile.ftp_watts is not None:
 | `WorkoutMessage.text` | text |
 | `WorkoutMessage.offset` | `timedelta` from the start of the step |
 
-A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `other` with both powers as `None`. An empty message is skipped. `offset` can be negative or longer than the step. The library returns that value as sent.
+A steady step uses one power for both ends. A warm-up or cool-down uses the start and end powers. A free ride has both powers as `None`. An unknown step type is `unknown` with both powers as `None`. An empty message is skipped. `offset` can be negative or longer than the step. The library returns that value as sent.
 
 ## Custom workouts
 
@@ -106,12 +106,12 @@ Pass a custom workout to `schedule_workout` to place it on a day. See [Calendar]
 
 ```python
 for workout in client.list_custom_workouts():
-    print(workout.workout_id, workout.title, workout.duration, workout.tss)
+    print(workout.id, workout.title, workout.duration, workout.tss)
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `CustomWorkout.workout_id` | workout identifier, string |
+| `CustomWorkout.id` | workout identifier, string |
 | `CustomWorkout.title` | text |
 | `CustomWorkout.description` | text |
 | `CustomWorkout.duration` | `timedelta` |
@@ -136,7 +136,7 @@ The signed ZIP address is not written to the library log. `httpx` at INFO writes
 | `WARM_UP`, `COOL_DOWN` | both `power_start` and `power_end` |
 | `STEADY` | both powers, and they must be equal |
 | `FREE_RIDE` | both powers `None` |
-| `OTHER` | not accepted |
+| `UNKNOWN` | not accepted |
 
 `duration` is whole seconds greater than zero. A message offset is whole seconds from zero to the step duration.
 
@@ -180,14 +180,14 @@ Take the steps from `list_custom_workouts`, replace one with `model_copy`, and s
 workout = next(item for item in client.list_custom_workouts() if item.title == "VO2max 5x4")
 steps = list(workout.steps)
 steps[1] = steps[1].model_copy(update={"power_start": 1.1, "power_end": 1.1})
-client.update_custom_workout(workout.workout_id, steps=steps)
-client.update_custom_workout(workout.workout_id, title="VO2max 5x4 hard")
+client.update_custom_workout(workout.id, steps=steps)
+client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 ```
 
 ### Delete
 
 ```python
-client.delete_custom_workout(workout.workout_id)
+client.delete_custom_workout(workout.id)
 ```
 
 After `TransportError`, a 5xx `APIError` or a `ResponseError` from the write the outcome is unknown: call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout.
