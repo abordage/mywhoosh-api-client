@@ -42,7 +42,8 @@ END_EPOCH = START_EPOCH + 3600
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
@@ -51,7 +52,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -296,7 +298,9 @@ def test_schedule_workout_retries_once_after_rejected_token() -> None:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     entry = _schedule(client)
     assert entry.id == ENTRY_ID
@@ -549,7 +553,9 @@ def test_delete_calendar_entry_retries_once_after_rejected_token() -> None:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     client.delete_calendar_entry(ENTRY_ID)
     assert calls["delete"] == 2

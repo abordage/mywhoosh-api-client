@@ -50,7 +50,8 @@ class _StickyStore(MemorySessionStore):
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
     whoosh_id: str | None = WHOOSH_ID,
     store: MemorySessionStore | None = None,
@@ -62,7 +63,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=session_store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     try:
         yield client, session_store
@@ -79,7 +81,10 @@ def _logged_in_client(
 ) -> Iterator[Client]:
     session_store = store if store is not None else MemorySessionStore()
     session_store.save(Session(device_id=DEVICE_ID))
-    with _client(handler, reauth_on_401=True, store=session_store) as (client, _store):
+    with _client(handler, username=USERNAME, password=CALLER_VALUE, store=session_store) as (
+        client,
+        _store,
+    ):
         client.login(USERNAME, CALLER_VALUE)
         yield client
 
@@ -358,7 +363,8 @@ def test_put_errors_are_not_retried(status: int, monkeypatch: pytest.MonkeyPatch
 
     with _client(
         _serve(state, puts=puts, reads=reads, on_put=on_put),
-        reauth_on_401=True,
+        username=USERNAME,
+        password=CALLER_VALUE,
     ) as (client, _store):
         error: type[BaseException] = RateLimitError if status == 429 else APIError
         with pytest.raises(error):

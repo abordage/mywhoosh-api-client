@@ -34,38 +34,43 @@ def _login_client(
     *,
     platform: str | None = None,
     device_name: str | None = None,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     session_store: FileSessionStore | MemorySessionStore | None = None,
 ) -> tuple[Client, httpx.Client]:
     http_client = httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE_URL)
     if platform is None and device_name is None:
         client = Client(
             http_client=http_client,
-            reauth_on_401=reauth_on_401,
             session_store=session_store,
+            username=username,
+            password=password,
         )
     elif platform is None:
         assert device_name is not None
         client = Client(
             http_client=http_client,
             device_name=device_name,
-            reauth_on_401=reauth_on_401,
             session_store=session_store,
+            username=username,
+            password=password,
         )
     elif device_name is None:
         client = Client(
             http_client=http_client,
             platform=platform,
-            reauth_on_401=reauth_on_401,
             session_store=session_store,
+            username=username,
+            password=password,
         )
     else:
         client = Client(
             http_client=http_client,
             platform=platform,
             device_name=device_name,
-            reauth_on_401=reauth_on_401,
             session_store=session_store,
+            username=username,
+            password=password,
         )
     return client, http_client
 
@@ -278,7 +283,7 @@ def test_401_with_reauth_logs_in_once_more() -> None:
             return httpx.Response(401)
         return httpx.Response(200, json=_empty_page())
 
-    client, http_client = _login_client(handler, reauth_on_401=True)
+    client, http_client = _login_client(handler, username=USERNAME, password=CALLER_VALUE)
     client.login(USERNAME, CALLER_VALUE)
     page = client.list_activities()
     assert page.activities == ()
@@ -387,7 +392,7 @@ def test_reauth_retry_keeps_a_non_401_api_error() -> None:
             return httpx.Response(401)
         return httpx.Response(500)
 
-    client, http_client = _login_client(handler, reauth_on_401=True)
+    client, http_client = _login_client(handler, username=USERNAME, password=CALLER_VALUE)
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(APIError, match="500"):
         client.list_activities()
@@ -401,7 +406,7 @@ def test_reauth_still_fails_when_retry_is_unauthorized() -> None:
             return httpx.Response(200, json=_success_body())
         return httpx.Response(401)
 
-    client, http_client = _login_client(handler, reauth_on_401=True)
+    client, http_client = _login_client(handler, username=USERNAME, password=CALLER_VALUE)
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
         client.list_activities()

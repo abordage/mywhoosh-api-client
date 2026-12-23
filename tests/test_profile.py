@@ -34,7 +34,8 @@ FTP = 240.0
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
     whoosh_id: str | None = WHOOSH_ID,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
@@ -44,7 +45,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -395,7 +397,9 @@ def test_second_401_after_reauth_raises_authentication_error() -> None:
         calls["profile"] += 1
         return httpx.Response(401)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
@@ -433,7 +437,7 @@ def test_http_426_without_saved_credentials_raises_authentication_error() -> Non
         calls["profile"] += 1
         return httpx.Response(426)
 
-    client, http_client, _store = _client(handler, reauth_on_401=True)
+    client, http_client, _store = _client(handler)
     with pytest.raises(AuthenticationError, match="token was rejected") as caught:
         client.get_profile()
     assert isinstance(caught.value.__cause__, APIError)
@@ -455,7 +459,9 @@ def test_http_426_with_reauth_logs_in_once_more() -> None:
             return httpx.Response(426)
         return httpx.Response(200, json=_profile_body())
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     profile = client.get_profile()
@@ -475,7 +481,9 @@ def test_second_426_after_reauth_keeps_api_error() -> None:
         calls["profile"] += 1
         return httpx.Response(426)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(APIError, match="426") as caught:
@@ -499,7 +507,9 @@ def test_http_401_with_reauth_logs_in_once_more() -> None:
             return httpx.Response(401)
         return httpx.Response(200, json=_profile_body())
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     profile = client.get_profile()

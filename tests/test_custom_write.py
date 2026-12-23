@@ -46,7 +46,8 @@ ZIP_URL = "https://cdn.example.test/custom-secret.zip"
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
@@ -54,7 +55,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -299,7 +301,9 @@ def test_create_retries_once_after_rejected_token_with_same_id(
     store = MemorySessionStore()
     store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
-    client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
     client.login(USERNAME, CALLER_VALUE)
     created = client.create_custom_workout(title=TITLE, steps=_steps())
     assert created.workout_id == "1700000000"

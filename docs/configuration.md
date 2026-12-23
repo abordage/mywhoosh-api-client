@@ -10,8 +10,9 @@
 | `platform` | `str` | `Android` | Platform name sent at login. |
 | `device_name` | `str` | `mywhoosh-api-client` | Device name shown in the confirmation email and the device list. |
 | `user_agent_prefix` | `str` or `None` | `None` | Optional `name/version` prefix, with an optional contact comment, prepended to the library User-Agent. |
-| `reauth_on_401` | `bool` | `False` | If true, one automatic login after a rejected token, then one retry of the same call. Works only after `login()` in the same process. |
+| `username` | `str` or `None` | `None` | Account email for automatic login. Pass both `username` and `password`, or neither. |
+| `password` | `str` or `None` | `None` | Account password for automatic login. Kept in memory until `close()`. |
 
-`platform` and `device_name` must be non-empty and must not have surrounding spaces. An invalid `user_agent_prefix` raises `ValueError`.
+`platform` and `device_name` must be non-empty and must not have surrounding spaces. An invalid `user_agent_prefix` raises `ValueError`. `username` and `password` must both be unset, or both be non-empty strings.
 
 Redirects are not followed, even when an injected `http_client` would follow them.

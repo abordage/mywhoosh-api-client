@@ -2,19 +2,19 @@
 
 ## First login
 
-Close the official MyWhoosh app before logging in with this client. Log in once and keep the session.
+Close the official MyWhoosh app before logging in with this client. Keep the session after the first successful login.
 
-On the first login, `login()` raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then log in again with the same session store.
+On the first login the client raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then run the program again with the same session store.
 
 Keep that session. A saved device id does not need another confirmation email.
 
 ## Login recipe
 
 ```python
+import os
 from pathlib import Path
 
 from mywhoosh_api_client import (
-    AuthenticationError,
     Client,
     DeviceTrustError,
     FileSessionStore,
@@ -22,15 +22,14 @@ from mywhoosh_api_client import (
 )
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
-with Client(session_store=store, device_name="my-app") as client:
+with Client(
+    session_store=store,
+    device_name="my-app",
+    username=os.environ["MYWHOOSH_USERNAME"],
+    password=os.environ["MYWHOOSH_PASSWORD"],
+) as client:
     try:
-        if not client.has_access_token():
-            client.login("rider@example.com", "password-from-the-caller")
-        try:
-            page = client.list_activities()
-        except AuthenticationError:
-            client.login("rider@example.com", "password-from-the-caller")
-            page = client.list_activities()
+        page = client.list_activities()
     except DeviceTrustError:
         raise SystemExit("Approve the device from the MyWhoosh email, then run again.") from None
     except SessionBusyError:
@@ -41,17 +40,22 @@ with Client(session_store=store, device_name="my-app") as client:
 
 ## Password
 
-Pass the email and password to `login`. The library never reads them from anywhere else.
+Pass the email and password to `Client` or to `login`. The library never reads them from anywhere else.
 
 A published application must not collect other people's MyWhoosh passwords.
 
-The application may read the email and password from the environment and pass them to `login`. Environment variables are visible to other processes of the same user. A service should read a `0600` file or systemd credentials instead.
+The application may read the email and password from the environment and pass them to `Client`. Environment variables are visible to other processes of the same user. A service should read a `0600` file or systemd credentials instead.
 
 ```python
 import os
 
-client.login(os.environ["MYWHOOSH_USERNAME"], os.environ["MYWHOOSH_PASSWORD"])
+client = Client(
+    username=os.environ["MYWHOOSH_USERNAME"],
+    password=os.environ["MYWHOOSH_PASSWORD"],
+)
 ```
+
+When `username` and `password` are passed to `Client`, the password stays in memory until `close()`. One session store belongs to one account.
 
 ## Session store
 
@@ -99,13 +103,21 @@ Keep `device_id`, `access_token` and `whoosh_id`. A store that drops `whoosh_id`
 
 ## Token and re-login
 
-`has_access_token` reports whether a token is stored. It does not check expiry or revocation. Handle `AuthenticationError` on a later request.
+`has_access_token` reports whether a token is stored. It does not check expiry or revocation. Creating `Client` and calling `has_access_token()` send no request.
 
-A rejected token raises `AuthenticationError`. The client does not log in again unless `reauth_on_401=True`. The default is off.
+Without `username` and `password`, a missing or rejected token raises `AuthenticationError`. The client does not log in.
 
-`reauth_on_401` works only after `login()` in the same process. A saved session alone does not give the client a password to log in again.
+With both values, the client logs in when a method needs a session and the token is missing, when a method needs `whoosh_id` and that field is missing, or when the server rejects the token. Profile methods also treat HTTP 426 as a rejected token. Method arguments are checked first. `iter_activities` logs in when the first record is read.
 
-With the official app open, a re-login is refused.
+One method call logs in at most once. A failed automatic login with `AuthenticationError` or `DeviceTrustError` is remembered: the next call that needs a login raises the same error without a request. `SessionBusyError`, HTTP 429, `APIError`, `TransportError` and `ResponseError` are not remembered.
+
+`login()` always sends a request. A successful login clears a remembered error. If the client was created with credentials, that login replaces them. If it was created without credentials, `login()` does not keep the password. A failed `login()` leaves the client state unchanged.
+
+`logout()` turns automatic login off until the next successful `login()`. After that login, automatic login is on again if the client was created with credentials.
+
+If automatic login fails, correct the password or approve the device, then call `login()` or create a new `Client`.
+
+With the official app open, a login is refused.
 
 Details are in [errors](errors.md).
 

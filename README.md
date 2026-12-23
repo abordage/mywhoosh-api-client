@@ -25,19 +25,23 @@ pip install mywhoosh-api-client
 
 ## Quick start
 
-Close the official MyWhoosh app before logging in. Pass the email and password to `login`. The library never reads them from anywhere else.
+Close the official MyWhoosh app before the first request. Pass the email and password to `Client`. The library never reads them from anywhere else.
 
-On the first run, `login()` raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then run the program again with the same session store.
+On the first run the client raises `DeviceTrustError`. Approve the device from the MyWhoosh email, then run the program again with the same session store.
 
 ```python
+import os
 from pathlib import Path
 
 from mywhoosh_api_client import Client, FileSessionStore
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
-with Client(session_store=store, device_name="my-app") as client:
-    if not client.has_access_token():
-        client.login("rider@example.com", "password-from-the-caller")
+with Client(
+    session_store=store,
+    device_name="my-app",
+    username=os.environ["MYWHOOSH_USERNAME"],
+    password=os.environ["MYWHOOSH_PASSWORD"],
+) as client:
     for activity in client.iter_activities():
         print(activity.id, activity.title, activity.distance_km, activity.duration)
 ```

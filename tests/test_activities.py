@@ -35,7 +35,8 @@ CREATED = "2026-12-22T10:05:00+00:00"
 def _client(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
-    reauth_on_401: bool = False,
+    username: str | None = None,
+    password: str | None = None,
     token: str | None = ACCESS,
 ) -> tuple[Client, httpx.Client, MemorySessionStore]:
     store = MemorySessionStore()
@@ -44,7 +45,8 @@ def _client(
     client = Client(
         http_client=http_client,
         session_store=store,
-        reauth_on_401=reauth_on_401,
+        username=username,
+        password=password,
     )
     return client, http_client, store
 
@@ -596,7 +598,9 @@ def test_body_401_with_reauth_logs_in_once_more() -> None:
             return httpx.Response(200, json=_page(code=401))
         return httpx.Response(200, json=_page())
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     page = client.list_activities()
@@ -704,7 +708,9 @@ def test_http_401_then_body_401_reauths_only_once() -> None:
             return httpx.Response(401)
         return httpx.Response(200, json=_page(code=401))
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):
@@ -726,7 +732,9 @@ def test_reauth_busy_login_raises_session_busy_error() -> None:
         calls["list"] += 1
         return httpx.Response(401)
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(SessionBusyError, match="open session"):
@@ -746,7 +754,9 @@ def test_body_401_after_reauth_still_rejects_the_token() -> None:
         calls["list"] += 1
         return httpx.Response(200, json=_page(code=401))
 
-    client, http_client, store = _client(handler, reauth_on_401=True, token=None)
+    client, http_client, store = _client(
+        handler, username=USERNAME, password=CALLER_VALUE, token=None
+    )
     store.save(Session(device_id=DEVICE_ID))
     client.login(USERNAME, CALLER_VALUE)
     with pytest.raises(AuthenticationError, match="token was rejected"):

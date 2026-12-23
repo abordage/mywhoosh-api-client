@@ -54,8 +54,10 @@ from mywhoosh_api_client._custom_write import (
 from mywhoosh_api_client._errors import (
     APIError,
     AuthenticationError,
+    DeviceTrustError,
     MyWhooshError,
     ResponseError,
+    SessionBusyError,
     TokenRejectedError,
     TransportError,
     WorkoutNotFoundError,
@@ -146,12 +148,15 @@ class Client:
             device list. Defaults to ``mywhoosh-api-client``.
         user_agent_prefix: Optional ``name/version`` prefix, with an optional
             contact comment, prepended to the library User-Agent.
-        reauth_on_401: If true, log in once after a rejected token and retry
-            the same call. Works only after ``login()`` in this process.
+        username: Account email for automatic login. Pass both ``username``
+            and ``password``, or neither.
+        password: Account password for automatic login. Kept in memory until
+            ``close()``. The client does not read credentials from anywhere
+            else.
 
     Raises:
-        ValueError: ``platform``, ``device_name`` or ``user_agent_prefix`` is
-            invalid.
+        ValueError: ``platform``, ``device_name``, ``user_agent_prefix``,
+            ``username`` or ``password`` is invalid.
     """
 
     def __init__(
@@ -163,12 +168,14 @@ class Client:
         platform: str = DEFAULT_PLATFORM,
         device_name: str = DEFAULT_DEVICE_NAME,
         user_agent_prefix: str | None = None,
-        reauth_on_401: bool = False,
+        username: str | None = None,
+        password: str | None = None,
     ) -> None:
         _require_label("platform", platform)
         _require_label("device_name", device_name)
         if user_agent_prefix is not None:
             validate_user_agent_prefix(user_agent_prefix)
+        credentials = _require_credentials(username, password)
         self._timeout = DEFAULT_TIMEOUT if timeout is None else timeout
         self._lock = threading.RLock()
         self._closed = False
@@ -178,8 +185,11 @@ class Client:
         self._platform = platform
         self._device_name = device_name
         self._user_agent_prefix = user_agent_prefix
-        self._reauth_on_401 = reauth_on_401
-        self._credentials: tuple[str, str] | None = None
+        self._credentials = credentials
+        self._created_with_credentials = credentials is not None
+        self._auto_login = credentials is not None
+        self._remembered_login: tuple[type[AuthenticationError], str] | None = None
+        self._auto_login_budget = 0
         self._issued_custom_ids: set[int] = set()
 
     def __repr__(self) -> str:
@@ -203,6 +213,9 @@ class Client:
                 return
             self._closed = True
             self._credentials = None
+            self._auto_login = False
+            self._remembered_login = None
+            self._auto_login_budget = 0
             self._issued_custom_ids.clear()
             if self._owns_http_client:
                 self._http.close()
@@ -232,7 +245,10 @@ class Client:
         with self._lock:
             self._require_ready()
             result = self._login(username, password)
-            self._credentials = (username, password) if self._reauth_on_401 else None
+            self._remembered_login = None
+            if self._created_with_credentials:
+                self._credentials = (username, password)
+                self._auto_login = True
             return result
 
     def logout(self) -> None:
@@ -252,7 +268,7 @@ class Client:
                 session.access_token is not None or session.whoosh_id is not None
             ):
                 self._session_store.save(Session(device_id=session.device_id))
-            self._credentials = None
+            self._auto_login = False
 
     def has_access_token(self) -> bool:
         """Return whether a non-empty access token is stored.
@@ -287,7 +303,8 @@ class Client:
 
         Raises:
             ValueError: ``page`` or ``limit`` is not an integer of at least 1.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -299,7 +316,7 @@ class Client:
         page = _require_positive_int("page", page)
         limit = _require_positive_int("limit", limit)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             return self._with_reauth(lambda: self._read_activities(page, limit))
 
     def list_calendar(self, start: datetime, end: datetime) -> tuple[CalendarEntry, ...]:
@@ -321,7 +338,8 @@ class Client:
         Raises:
             ValueError: ``start`` or ``end`` is naive, or ``end`` is not after
                 ``start``.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -335,7 +353,7 @@ class Client:
         if end.timestamp() <= start.timestamp():
             raise ValueError("end must be after start")
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             return self._with_reauth(lambda: self._read_calendar(start_epoch, end_epoch))
 
     def list_favorite_workouts(self) -> tuple[FavoriteWorkout, ...]:
@@ -348,8 +366,8 @@ class Client:
             Favorite workouts.
 
         Raises:
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -359,7 +377,7 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare(whoosh_id=True)
             return self._with_reauth(self._read_favorites)
 
     def add_favorite_workout(self, workout: Workout) -> tuple[FavoriteWorkout, ...]:
@@ -378,11 +396,11 @@ class Client:
         ``workoutId`` type, order and unknown fields.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
-        operation is sent once more after a rejected token, starting from the
-        read, so an outdated list is not written. After ``TransportError`` or
-        a 5xx ``APIError`` the outcome is unknown: call
-        ``list_favorite_workouts``.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, the whole operation is sent once more
+        after a rejected token, starting from the read, so an outdated list
+        is not written. After ``TransportError`` or a 5xx ``APIError`` the
+        outcome is unknown: call ``list_favorite_workouts``.
 
         Args:
             workout: Catalog workout to add.
@@ -396,8 +414,8 @@ class Client:
             ValueError: ``workout`` is not a ``Workout``, ``workout_id`` is
                 not a decimal number without leading zeros and at most 19
                 digits, or ``title`` is empty.
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
@@ -414,7 +432,7 @@ class Client:
         _require_workout_id(workout_id)
         _require_title(title)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._add_favorite_workout(workout_id, title))
 
     def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
@@ -431,11 +449,11 @@ class Client:
         unknown fields. Removing the only favorite writes an empty list.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
-        operation is sent once more after a rejected token, starting from the
-        read, so an outdated list is not written. After ``TransportError`` or
-        a 5xx ``APIError`` the outcome is unknown: call
-        ``list_favorite_workouts``.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, the whole operation is sent once more
+        after a rejected token, starting from the read, so an outdated list
+        is not written. After ``TransportError`` or a 5xx ``APIError`` the
+        outcome is unknown: call ``list_favorite_workouts``.
 
         Args:
             workout_id: Workout identifier of the favorite to remove.
@@ -447,8 +465,8 @@ class Client:
         Raises:
             ValueError: ``workout_id`` is not a decimal number without leading
                 zeros and at most 19 digits.
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
@@ -460,7 +478,7 @@ class Client:
         """
         _require_workout_id(workout_id)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._remove_favorite_workout(workout_id))
 
     def list_workouts(self) -> tuple[Workout, ...]:
@@ -473,7 +491,8 @@ class Client:
             Catalog workouts.
 
         Raises:
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -484,7 +503,7 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             return self._with_reauth(self._read_workouts)
 
     def create_custom_workout(
@@ -504,12 +523,13 @@ class Client:
         to several seconds.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
-        operation is sent once more after a rejected token, using the same
-        identifier. After ``TransportError``, a 5xx ``APIError`` or a
-        ``ResponseError`` from the write the outcome is unknown: call
-        ``list_custom_workouts`` after a few seconds. A blind retry of
-        ``create_custom_workout`` creates a second workout.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, the whole operation is sent once more
+        after a rejected token, using the same identifier. After
+        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
+        the write the outcome is unknown: call ``list_custom_workouts``
+        after a few seconds. A blind retry of ``create_custom_workout``
+        creates a second workout.
 
         Args:
             title: Workout title.
@@ -521,7 +541,8 @@ class Client:
 
         Raises:
             ValueError: An argument is invalid.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
@@ -535,7 +556,7 @@ class Client:
         checked_steps = require_custom_steps(steps)
         checked_description = require_custom_description(description)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             issued: int | None = None
 
             def operation() -> CustomWorkout:
@@ -583,11 +604,12 @@ class Client:
         ``WorkoutNotFoundError`` without sending a write.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
-        operation is sent once more after a rejected token, starting from the
-        read. After ``TransportError``, a 5xx ``APIError`` or a
-        ``ResponseError`` from the write the outcome is unknown: call
-        ``list_custom_workouts`` after a few seconds.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, the whole operation is sent once more
+        after a rejected token, starting from the read. After
+        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
+        the write the outcome is unknown: call ``list_custom_workouts``
+        after a few seconds.
 
         Args:
             workout_id: Custom workout identifier.
@@ -602,7 +624,8 @@ class Client:
         Raises:
             ValueError: An argument is invalid, or no field was given.
             WorkoutNotFoundError: The workout is not in the current list.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
@@ -619,7 +642,7 @@ class Client:
         checked_description = require_custom_description(description)
         checked_steps = None if steps is None else require_custom_steps(steps)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
 
             def operation() -> CustomWorkout:
                 records = self._read_custom_records()
@@ -645,11 +668,12 @@ class Client:
         error: the server accepts that delete.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
-        once more after a rejected token, because the server did not apply
-        the first one. After ``TransportError``, a 5xx ``APIError`` or a
-        ``ResponseError`` from the write the outcome is unknown: call
-        ``list_custom_workouts`` after a few seconds.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, it is sent once more after a rejected
+        token, because the server did not apply the first one. After
+        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
+        the write the outcome is unknown: call ``list_custom_workouts``
+        after a few seconds.
 
         Args:
             workout_id: Custom workout identifier.
@@ -657,7 +681,8 @@ class Client:
         Raises:
             ValueError: ``workout_id`` is not a decimal number without leading
                 zeros and at most 19 digits.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
@@ -668,7 +693,7 @@ class Client:
         _require_workout_id(workout_id)
         path = custom_delete_path(workout_id)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             self._with_reauth(lambda: self._delete_custom_workout(path))
 
     def list_custom_workouts(self) -> tuple[CustomWorkout, ...]:
@@ -683,7 +708,8 @@ class Client:
             Custom workouts.
 
         Raises:
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -694,7 +720,7 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             return self._with_reauth(self._read_custom_workouts)
 
     def schedule_workout(
@@ -712,11 +738,12 @@ class Client:
         by day. ``start`` selects the day, and its time is stored as sent.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
-        once more after a rejected token, because the server did not apply
-        the first one. After ``TransportError``, a 5xx ``APIError`` or a
-        ``ResponseError`` that says the entry may have been created, the
-        outcome is unknown: call ``list_calendar`` before retrying.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, it is sent once more after a rejected
+        token, because the server did not apply the first one. After
+        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` that
+        says the entry may have been created, the outcome is unknown: call
+        ``list_calendar`` before retrying.
 
         Args:
             workout: Catalog workout, custom workout or calendar workout entry.
@@ -727,7 +754,8 @@ class Client:
 
         Raises:
             ValueError: An argument is invalid.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
@@ -738,7 +766,7 @@ class Client:
         start_epoch = _calendar_epoch("start", start)
         body = schedule_workout_body(workout, start_epoch)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             return self._with_reauth(lambda: self._create_calendar_entry(body))
 
     def delete_calendar_entry(self, entry_id: str) -> None:
@@ -752,17 +780,19 @@ class Client:
         ``APIError``.
 
         The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
-        once more after a rejected token, because the server did not apply
-        the first one. After ``TransportError`` or a 5xx ``APIError`` the
-        outcome is unknown: call ``list_calendar`` before retrying.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, it is sent once more after a rejected
+        token, because the server did not apply the first one. After
+        ``TransportError`` or a 5xx ``APIError`` the outcome is unknown:
+        call ``list_calendar`` before retrying.
 
         Args:
             entry_id: Calendar entry identifier.
 
         Raises:
             ValueError: ``entry_id`` is empty or unsafe for the request path.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status,
                 including HTTP 404 that does not mean the entry is missing.
@@ -773,7 +803,7 @@ class Client:
         """
         path = calendar_entry_path(entry_id)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare()
             self._with_reauth(lambda: self._delete_calendar_entry(path))
 
     def download_fit(self, activity: Activity) -> bytes:
@@ -792,8 +822,8 @@ class Client:
 
         Raises:
             ValueError: The activity has no ``activity_file_id``.
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -802,11 +832,11 @@ class Client:
             ResponseError: The file address or the FIT body could not be used.
             SessionStoreError: The session could not be read or written.
         """
+        file_id = activity.activity_file_id
+        if file_id is None or file_id == "":
+            raise ValueError("activity has no activity_file_id")
         with self._lock:
-            self._require_ready(token=True)
-            file_id = activity.activity_file_id
-            if file_id is None or file_id == "":
-                raise ValueError("activity has no activity_file_id")
+            self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._read_fit(file_id))
 
     def get_profile(self) -> Profile:
@@ -823,8 +853,8 @@ class Client:
             Account profile.
 
         Raises:
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -834,7 +864,7 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare(whoosh_id=True)
             return self._with_reauth(self._read_profile)
 
     def update_profile(
@@ -854,12 +884,13 @@ class Client:
         height verified by MyWhoosh for racing are not affected.
 
         An update is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
-        once more after a rejected token, because the server did not apply
-        the first one. After ``TransportError`` or a 5xx ``APIError`` it may
-        or may not have been applied: call ``get_profile()`` to check. A
-        rejected token raises ``AuthenticationError``. A failed confirming
-        read raises ``ResponseError``.
+        HTTP 429 or a 5xx response. When the client was created with
+        ``username`` and ``password``, it is sent once more after a rejected
+        token, because the server did not apply the first one. After
+        ``TransportError`` or a 5xx ``APIError`` it may or may not have been
+        applied: call ``get_profile()`` to check. A rejected token raises
+        ``AuthenticationError``. A failed confirming read raises
+        ``ResponseError``.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
@@ -872,8 +903,8 @@ class Client:
         Raises:
             ValueError: No field was given, or a value is not a finite number
                 greater than zero.
-            AuthenticationError: The token or ``whoosh_id`` is missing, or the
-                token was rejected.
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
@@ -885,7 +916,7 @@ class Client:
         """
         changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
         with self._lock:
-            self._require_ready(token=True)
+            self._prepare(whoosh_id=True)
             return self._update_profile(changes)
 
     def iter_activities(self, *, since: datetime | None = None) -> Iterator[Activity]:
@@ -910,7 +941,8 @@ class Client:
 
         Raises:
             ValueError: ``since`` is not a datetime with a timezone.
-            AuthenticationError: The token is missing or was rejected.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
             RateLimitError: HTTP 429 after all attempts, or a retry wait over
                 60 seconds.
             APIError: The server returned another unsuccessful HTTP status.
@@ -1246,13 +1278,63 @@ class Client:
             return operation()
         except TokenRejectedError as exc:
             error, cause = exc.error, exc.__cause__
-        if self._credentials is not None:
-            self._login(*self._credentials)
+        if self._can_auto_login():
+            self._auto_login_once()
             try:
                 return operation()
             except TokenRejectedError as exc:
                 error, cause = exc.retry_error, exc.__cause__
         raise error from (None if cause is error else cause)
+
+    def _prepare(self, *, whoosh_id: bool = False) -> None:
+        self._require_ready()
+        self._auto_login_budget = 1 if self._auto_login and self._credentials is not None else 0
+        self._ensure_session(whoosh_id=whoosh_id)
+
+    def _ensure_session(self, *, whoosh_id: bool) -> None:
+        if self._session_ready(whoosh_id=whoosh_id):
+            return
+        if not self._auto_login or self._credentials is None:
+            if not self._token_present():
+                raise AuthenticationError("token is missing")
+            if whoosh_id:
+                self._session_with_whoosh_id()
+            return
+        self._auto_login_once()
+        if not self._token_present():
+            raise AuthenticationError("token is missing")
+        if whoosh_id:
+            self._session_with_whoosh_id()
+
+    def _session_ready(self, *, whoosh_id: bool) -> bool:
+        if not self._token_present():
+            return False
+        if not whoosh_id:
+            return True
+        session = self._session_store.load()
+        stored = None if session is None else session.whoosh_id
+        return stored is not None and stored != ""
+
+    def _can_auto_login(self) -> bool:
+        return self._auto_login and self._credentials is not None and self._auto_login_budget > 0
+
+    def _auto_login_once(self) -> None:
+        if self._remembered_login is not None:
+            error_type, message = self._remembered_login
+            raise error_type(message)
+        if not self._can_auto_login() or self._credentials is None:
+            raise AuthenticationError("token is missing")
+        self._auto_login_budget -= 1
+        try:
+            self._login(*self._credentials)
+        except SessionBusyError:
+            raise
+        except DeviceTrustError as exc:
+            self._remembered_login = (DeviceTrustError, str(exc))
+            raise
+        except AuthenticationError as exc:
+            self._remembered_login = (AuthenticationError, str(exc))
+            raise
 
     def _session_with_whoosh_id(self) -> tuple[Session, str]:
         session = self._session_store.load()
@@ -1373,6 +1455,23 @@ def _calendar_epoch(name: str, value: object) -> int:
 def _require_label(name: str, value: object) -> None:
     if not isinstance(value, str) or value == "" or value.strip() != value:
         raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
+
+
+def _require_credentials(
+    username: object,
+    password: object,
+) -> tuple[str, str] | None:
+    if username is None and password is None:
+        return None
+    if username is None:
+        raise ValueError("username must be a non-empty string")
+    if password is None:
+        raise ValueError("password must be a non-empty string")
+    if not isinstance(username, str) or username == "":
+        raise ValueError("username must be a non-empty string")
+    if not isinstance(password, str) or password == "":
+        raise ValueError("password must be a non-empty string")
+    return username, password
 
 
 def _require_title(value: object) -> None:
