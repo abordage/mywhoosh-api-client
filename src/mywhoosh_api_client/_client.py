@@ -38,7 +38,19 @@ from mywhoosh_api_client._errors import (
     TokenRejectedError,
     TransportError,
 )
-from mywhoosh_api_client._favorites import FAVORITE_PATH, FAVORITE_TYPE, parse_favorites
+from mywhoosh_api_client._favorites import (
+    FAVORITE_FILE_NAME,
+    FAVORITE_PATH,
+    FAVORITE_TYPE,
+    FAVORITE_UPLOAD_PATH,
+    favorite_item_id,
+    favorite_upload_bytes,
+    favorites_from_items,
+    new_favorite_item,
+    parse_favorite_items,
+    parse_favorite_write,
+    parse_favorites,
+)
 from mywhoosh_api_client._file import download_file, download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import (
@@ -321,6 +333,100 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(self._read_favorites)
+
+    def add_favorite_workout(self, workout_id: str, *, title: str) -> tuple[FavoriteWorkout, ...]:
+        """Add one workout to favorites and return the list read back from the server.
+
+        ``workout_id`` must be ASCII digits. ``title`` must be a non-empty
+        string. The server stores the favorite list as a whole. A change made
+        in the official app between the read and the write is lost. Close the
+        app before calling this method.
+
+        If the workout is already a favorite, the method does not write and
+        returns the list from the first read. Otherwise it appends
+        ``workoutName``, a numeric ``workoutId`` and ``type`` ``E_Cycling``.
+        Items already on the server go back unchanged, including the original
+        ``workoutId`` type, order and unknown fields.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
+        operation is sent once more after a rejected token, starting from the
+        read, so an outdated list is not written. After ``TransportError`` or
+        a 5xx ``APIError`` the outcome is unknown: call
+        ``list_favorite_workouts``.
+
+        Args:
+            workout_id: Workout identifier from the catalog or a favorite.
+            title: Workout title stored with the new favorite.
+
+        Returns:
+            Favorite workouts read back from the server after the write, or
+            the list from the first read when the workout was already a
+            favorite.
+
+        Raises:
+            ValueError: ``workout_id`` is not ASCII digits, or ``title`` is
+                empty.
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The favorite body could not be parsed, or the
+                update was not confirmed.
+            SessionStoreError: The session could not be read or written.
+        """
+        _require_favorite_id(workout_id)
+        _require_title(title)
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(lambda: self._add_favorite_workout(workout_id, title))
+
+    def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
+        """Remove one workout from favorites and return the list read back from the server.
+
+        ``workout_id`` must be ASCII digits. The server stores the favorite
+        list as a whole. A change made in the official app between the read
+        and the write is lost. Close the app before calling this method.
+
+        If the workout is already absent, the method does not write and
+        returns the list from the first read. Remaining items go back
+        unchanged, including the original ``workoutId`` type, order and
+        unknown fields. Removing the only favorite writes an empty list.
+
+        The write is not repeated after a timeout, a dropped connection,
+        HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
+        operation is sent once more after a rejected token, starting from the
+        read, so an outdated list is not written. After ``TransportError`` or
+        a 5xx ``APIError`` the outcome is unknown: call
+        ``list_favorite_workouts``.
+
+        Args:
+            workout_id: Workout identifier of the favorite to remove.
+
+        Returns:
+            Favorite workouts read back from the server after the write, or
+            the list from the first read when the workout was already absent.
+
+        Raises:
+            ValueError: ``workout_id`` is not ASCII digits.
+            AuthenticationError: The token or ``whoosh_id`` is missing, or the
+                token was rejected.
+            RateLimitError: HTTP 429 on the write, or the retry limit was
+                reached on a read.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The favorite body could not be parsed, or the
+                update was not confirmed.
+            SessionStoreError: The session could not be read or written.
+        """
+        _require_favorite_id(workout_id)
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(lambda: self._remove_favorite_workout(workout_id))
 
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
@@ -747,6 +853,66 @@ class Client:
         )
         return parse_favorites(response.content)
 
+    def _read_favorite_items(self) -> tuple[dict[str, object], ...]:
+        _session, whoosh_id = self._session_with_whoosh_id()
+        query = f"player_id={quote(whoosh_id, safe='')}&type={FAVORITE_TYPE}"
+        response = self._authorized_request(
+            "POST",
+            f"{FAVORITE_PATH}?{query}",
+            json=None,
+            base_url=FAVORITE_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_favorite_items(response.content)
+
+    def _add_favorite_workout(
+        self,
+        workout_id: str,
+        title: str,
+    ) -> tuple[FavoriteWorkout, ...]:
+        items = self._read_favorite_items()
+        if any(favorite_item_id(item) == workout_id for item in items):
+            return favorites_from_items(items)
+        updated = (*items, new_favorite_item(workout_id, title))
+        self._write_favorite_items(updated)
+        return self._confirm_favorite_items(updated)
+
+    def _remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
+        items = self._read_favorite_items()
+        kept = tuple(item for item in items if favorite_item_id(item) != workout_id)
+        if len(kept) == len(items):
+            return favorites_from_items(items)
+        self._write_favorite_items(kept)
+        return self._confirm_favorite_items(kept)
+
+    def _write_favorite_items(self, items: tuple[dict[str, object], ...]) -> None:
+        _session, whoosh_id = self._session_with_whoosh_id()
+        response = self._authorized_request(
+            "POST",
+            FAVORITE_UPLOAD_PATH,
+            json=None,
+            data={"player_id": whoosh_id, "type": FAVORITE_TYPE},
+            files={
+                "file": (
+                    FAVORITE_FILE_NAME,
+                    favorite_upload_bytes(items),
+                    "application/json",
+                )
+            },
+            base_url=FAVORITE_BASE_URL,
+            retry=RetryPolicy.NEVER,
+        )
+        parse_favorite_write(response.content)
+
+    def _confirm_favorite_items(
+        self,
+        sent: tuple[dict[str, object], ...],
+    ) -> tuple[FavoriteWorkout, ...]:
+        confirmed = self._read_favorites()
+        if {item.workout_id for item in confirmed} != {favorite_item_id(item) for item in sent}:
+            raise ResponseError("favorite update was not confirmed")
+        return confirmed
+
     def _read_workouts(self) -> tuple[Workout, ...]:
         response = self._authorized_request(
             "GET",
@@ -833,9 +999,19 @@ class Client:
         retry: RetryPolicy,
         base_url: str = DEFAULT_BASE_URL,
         rejected: frozenset[int] = frozenset(),
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
     ) -> Response:
         try:
-            return self._request(method, url, json=json, base_url=base_url, retry=retry)
+            return self._request(
+                method,
+                url,
+                json=json,
+                base_url=base_url,
+                retry=retry,
+                data=data,
+                files=files,
+            )
         except APIError as exc:
             if exc.status_code == 401:
                 raise TokenRejectedError(AuthenticationError("token was rejected")) from exc
@@ -855,6 +1031,8 @@ class Client:
         authorize: bool = True,
         base_url: str = DEFAULT_BASE_URL,
         retry: RetryPolicy,
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
     ) -> Response:
         """Send one request and return its status and body."""
         with self._lock:
@@ -875,6 +1053,8 @@ class Client:
                 timeout=self._timeout,
                 user_agent_prefix=self._user_agent_prefix,
                 retry=retry,
+                data=data,
+                files=files,
             )
         return Response(status_code=response.status_code, content=response.content)
 
@@ -895,6 +1075,11 @@ def _require_label(name: str, value: object) -> None:
 def _require_title(value: object) -> None:
     if not isinstance(value, str) or value.strip() == "":
         raise ValueError("title must be a non-empty string")
+
+
+def _require_favorite_id(value: object) -> None:
+    if not isinstance(value, str) or not value.isascii() or not value.isdigit():
+        raise ValueError("workout_id must be ASCII digits")
 
 
 def _require_positive_int(name: str, value: object) -> int:
