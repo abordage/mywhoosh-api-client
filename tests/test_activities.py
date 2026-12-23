@@ -1,4 +1,5 @@
 import json
+import logging
 import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -303,7 +304,9 @@ def test_non_json_activities_response_raises_response_error() -> None:
     http_client.close()
 
 
-def test_naive_datetime_raises_response_error_without_values() -> None:
+def test_naive_datetime_becomes_none_without_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     hidden_title = "hidden-naive-title"
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -313,14 +316,16 @@ def test_naive_datetime_raises_response_error_without_values() -> None:
         )
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
-    assert hidden_title not in text
-    assert "2026-12-22T10:00:00" not in text
-    assert ACTIVITY_ID not in text
-    assert caught.value.__cause__ is None
-    assert caught.value.__context__ is None
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.id == ACTIVITY_ID
+    assert activity.title == hidden_title
+    assert activity.started_at is None
+    assert activity.created_at == datetime(2026, 12, 22, 10, 5, tzinfo=UTC)
+    assert "started_at" in caplog.text
+    assert hidden_title not in caplog.text
+    assert "2026-12-22T10:00:00" not in caplog.text
+    assert ACTIVITY_ID not in caplog.text
     client.close()
     http_client.close()
 
@@ -381,23 +386,31 @@ def test_duration_without_fraction_is_accepted() -> None:
     "distance",
     [True, "12.5", "hidden-distance"],
 )
-def test_invalid_distance_raises_response_error_without_values(distance: object) -> None:
+def test_invalid_distance_becomes_none_without_values(
+    distance: object, caplog: pytest.LogCaptureFixture
+) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_page([_record(distance=distance)]))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
-    assert "12.5" not in text
-    assert "hidden-distance" not in text
-    assert TITLE not in text
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.id == ACTIVITY_ID
+    assert activity.title == TITLE
+    assert activity.distance_km is None
+    assert activity.duration == timedelta(hours=1, minutes=2, seconds=3, milliseconds=456)
+    assert "distance_km" in caplog.text
+    assert "12.5" not in caplog.text
+    assert "hidden-distance" not in caplog.text
+    assert TITLE not in caplog.text
     client.close()
     http_client.close()
 
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
-def test_non_finite_distance_raises_response_error_without_values(token: str) -> None:
+def test_non_finite_distance_becomes_none_without_values(
+    token: str, caplog: pytest.LogCaptureFixture
+) -> None:
     body = (
         '{"error":false,"code":200,"data":{"results":[{"id":"'
         + ACTIVITY_ID
@@ -412,11 +425,12 @@ def test_non_finite_distance_raises_response_error_without_values(token: str) ->
         return httpx.Response(200, content=body.encode())
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
-    assert token not in text
-    assert TITLE not in text
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.distance_km is None
+    assert activity.title == TITLE
+    assert token not in caplog.text
+    assert TITLE not in caplog.text
     client.close()
     http_client.close()
 
@@ -425,33 +439,32 @@ def test_non_finite_distance_raises_response_error_without_values(token: str) ->
     "duration",
     [3600, "PT1H", "95", "1:75:00", "01:75:00", "not-a-duration"],
 )
-def test_invalid_duration_raises_response_error_without_values(duration: object) -> None:
+def test_invalid_duration_becomes_none_without_values(
+    duration: object, caplog: pytest.LogCaptureFixture
+) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_page([_record(rideDuration=duration)]))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    parts = [str(caught.value)]
-    cause: BaseException | None = caught.value.__cause__
-    while cause is not None:
-        parts.append(str(cause))
-        cause = cause.__cause__
-    text = "\n".join(parts)
-    assert "3600" not in text
-    assert "PT1H" not in text
-    assert "95" not in text
-    assert "1:75:00" not in text
-    assert "01:75:00" not in text
-    assert "not-a-duration" not in text
-    assert TITLE not in text
-    assert caught.value.__cause__ is None
-    assert caught.value.__context__ is None
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.duration is None
+    assert activity.distance_km == 12.5
+    assert "duration" in caplog.text
+    assert "3600" not in caplog.text
+    assert "PT1H" not in caplog.text
+    assert "95" not in caplog.text
+    assert "1:75:00" not in caplog.text
+    assert "01:75:00" not in caplog.text
+    assert "not-a-duration" not in caplog.text
+    assert TITLE not in caplog.text
     client.close()
     http_client.close()
 
 
-def test_overflowing_distance_raises_response_error_without_values() -> None:
+def test_overflowing_distance_becomes_none_without_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     digits = "9" * 401
     body = (
         '{"error":false,"code":200,"data":{"results":[{"id":"'
@@ -467,27 +480,29 @@ def test_overflowing_distance_raises_response_error_without_values() -> None:
         return httpx.Response(200, content=body.encode())
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
-    assert digits not in text
-    assert TITLE not in text
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.distance_km is None
+    assert digits not in caplog.text
+    assert TITLE not in caplog.text
     client.close()
     http_client.close()
 
 
-def test_overflowing_duration_raises_response_error_without_values() -> None:
+def test_overflowing_duration_becomes_none_without_values(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     duration = ("9" * 20) + ":00:00"
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_page([_record(rideDuration=duration)]))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete") as caught:
-        client.list_activities()
-    text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
-    assert duration not in text
-    assert TITLE not in text
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activity = client.list_activities().activities[0]
+    assert activity.duration is None
+    assert duration not in caplog.text
+    assert TITLE not in caplog.text
     client.close()
     http_client.close()
 
@@ -772,8 +787,9 @@ def test_list_activities_rejects_non_string_sport_type() -> None:
         return httpx.Response(200, json=_page([_record(sportType=1)]))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="incomplete"):
-        client.list_activities()
+    activity = client.list_activities().activities[0]
+    assert activity.sport_type is None
+    assert activity.type == "ride"
     client.close()
     http_client.close()
 
@@ -807,6 +823,39 @@ def test_list_activities_maps_unknown_sport_name() -> None:
     activity = client.list_activities().activities[0]
     assert activity.sport_type is SportType.UNKNOWN
     assert activity.type == "ride"
+    client.close()
+    http_client.close()
+
+
+def test_user_activity_still_rejects_invalid_optional_fields() -> None:
+    with pytest.raises(ValueError, match="distance"):
+        Activity.model_validate({"id": ACTIVITY_ID, "distance": "12.5"})
+
+
+def test_invalid_optional_fields_log_once_per_page(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=_page(
+                [
+                    _record(id="one", distance="bad"),
+                    _record(id="two", distance="worse"),
+                ]
+            ),
+        )
+
+    client, http_client, _store = _client(handler)
+    with caplog.at_level(logging.WARNING, logger="mywhoosh_api_client"):
+        activities = client.list_activities().activities
+    assert [activity.distance_km for activity in activities] == [None, None]
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "distance_km" in warnings[0].getMessage()
+    assert "2" in warnings[0].getMessage()
+    assert "bad" not in caplog.text
+    assert "worse" not in caplog.text
     client.close()
     http_client.close()
 

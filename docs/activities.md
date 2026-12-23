@@ -35,6 +35,8 @@ for activity in page.activities:
 
 A field the server omits is `None`; `id` and `activities` are always set. An unknown sport name is `unknown`. `type` stays the server string.
 
+If an optional field has an invalid value, that field is `None` and the rest of the record is kept. The library writes a `WARNING` on logger `mywhoosh_api_client` with the field name and the number of records on that page. The log does not include the value or the activity id. A missing or invalid `id`, a record that is not an object, a missing `results` list, or invalid page counters still raise `ResponseError`. Constructing `Activity` yourself still rejects invalid values.
+
 `distance_km` is kilometres. `duration` is the value reported by the server and may differ from the duration shown in the official app.
 
 ## All activities
@@ -75,13 +77,16 @@ def sync(client: Client, known_ids: set[str], newest: datetime | None) -> dateti
 
 ## FIT file
 
-`download_fit` returns the original FIT bytes of one activity. The activity must have `activity_file_id`. The session must contain `whoosh_id`.
+`download_fit` returns the original FIT bytes of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session must contain `whoosh_id`.
 
 ```python
 from pathlib import Path
 
 activity = client.list_activities().activities[0]
 Path("activity.fit").write_bytes(client.download_fit(activity))
+file_id = activity.activity_file_id
+if file_id is not None:
+    Path("activity.fit").write_bytes(client.download_fit(file_id))
 ```
 
 The method asks for a new file address on every call and does not keep that address. The file host does not receive the access token.
