@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
-Python client for a MyWhoosh account: activities, FIT files, profile and calendar.
+Python client for a MyWhoosh account: activities, FIT files, profile, calendar and favorite workouts.
 
 This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
@@ -57,6 +57,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `get_profile` | Returns the account profile | No |
 | `update_profile` | Writes FTP, weight or height | Yes |
 | `list_calendar` | Returns calendar entries in a period | No |
+| `list_favorite_workouts` | Returns favorite workouts | No |
 | `schedule_workout` | Places one workout on the calendar | Yes |
 | `delete_calendar_entry` | Deletes one calendar entry by id | Yes |
 
@@ -67,6 +68,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Activities and FIT](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/activities.md)
 - [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md)
 - [Calendar](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/calendar.md)
+- [Workouts](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/workouts.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
 
 ## Credits

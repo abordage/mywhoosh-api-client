@@ -133,6 +133,18 @@ class CalendarEntryState(StrEnum):
     UNKNOWN = "unknown"
 
 
+class FavoriteWorkout(BaseModel):
+    """One favorite workout. The identifier and title are omitted from ``repr``."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    workout_id: str = Field(min_length=1, repr=False)
+    title: str | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "FavoriteWorkout()"
+
+
 class CalendarEntry(BaseModel):
     """One calendar entry. Times are UTC.
 
