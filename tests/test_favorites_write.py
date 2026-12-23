@@ -2,6 +2,7 @@ import json
 import logging
 import traceback
 from collections.abc import Callable
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -10,11 +11,13 @@ from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
     Client,
+    CustomWorkout,
     FavoriteWorkout,
     RateLimitError,
     ResponseError,
     Session,
     TransportError,
+    Workout,
 )
 from mywhoosh_api_client._favorites import (
     FAVORITE_FILE_NAME,
@@ -34,6 +37,15 @@ WORKOUT_ID = "42"
 OTHER_ID = "7"
 TITLE = "Secret favorite title"
 NEW_TITLE = "Secret catalog title"
+
+
+def _catalog(workout_id: str = OTHER_ID, title: str = NEW_TITLE) -> Workout:
+    return Workout(
+        workout_id=workout_id,
+        title=title,
+        duration=timedelta(hours=1),
+        category="Endurance",
+    )
 
 
 def _client(
@@ -160,7 +172,7 @@ class _Favorites:
 def test_add_favorite_workout_appends_numeric_id_and_returns_reread_list() -> None:
     server = _Favorites()
     client, http_client, _store = _client(server.handler)
-    workouts = client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+    workouts = client.add_favorite_workout(_catalog())
     expected = [
         _item(),
         {"workoutName": NEW_TITLE, "workoutId": 7, "type": "E_Cycling"},
@@ -206,7 +218,7 @@ def test_add_favorite_workout_sends_exact_multipart() -> None:
         return httpx.Response(200, json=_write_ok())
 
     client, http_client, _store = _client(handler)
-    client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+    client.add_favorite_workout(_catalog())
     expected = favorite_upload_bytes(
         [_item(), {"workoutName": NEW_TITLE, "workoutId": 7, "type": "E_Cycling"}]
     )
@@ -227,7 +239,7 @@ def test_add_favorite_workout_keeps_unknown_field_and_string_id() -> None:
     original = _item(workoutId="42", extra="keep-me")
     server = _Favorites([original])
     client, http_client, _store = _client(server.handler)
-    client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+    client.add_favorite_workout(_catalog())
     payload = json.loads(server.uploads[0])
     assert payload["listOfFavouriteWorkouts"][0] == original
     assert payload["listOfFavouriteWorkouts"][0]["workoutId"] == "42"
@@ -238,8 +250,8 @@ def test_add_favorite_workout_keeps_unknown_field_and_string_id() -> None:
 def test_second_add_favorite_workout_does_not_write() -> None:
     server = _Favorites()
     client, http_client, _store = _client(server.handler)
-    first = client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
-    second = client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+    first = client.add_favorite_workout(_catalog())
+    second = client.add_favorite_workout(_catalog())
     assert first == second
     assert server.writes == 1
     client.close()
@@ -289,31 +301,31 @@ def test_broken_favorite_item_does_not_write() -> None:
 
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError, match=r"workout_id"):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     client.close()
     http_client.close()
 
 
 @pytest.mark.parametrize(
-    ("workout_id", "title"),
+    "workout",
     [
-        ("", NEW_TITLE),
-        ("42a", NEW_TITLE),
-        (" 42", NEW_TITLE),
-        ("042", NEW_TITLE),
-        ("0" * 20, NEW_TITLE),
-        ("1" * 5000, NEW_TITLE),
-        (OTHER_ID, ""),
-        (OTHER_ID, "   "),
+        "42",
+        CustomWorkout(workout_id=OTHER_ID, title=NEW_TITLE, duration=timedelta(hours=1)),
+        _catalog("42a"),
+        _catalog(" 42"),
+        _catalog("042"),
+        _catalog("0" * 20),
+        _catalog("1" * 5000),
+        _catalog(title="   "),
     ],
 )
-def test_add_favorite_workout_rejects_invalid_arguments(workout_id: str, title: str) -> None:
+def test_add_favorite_workout_rejects_invalid_arguments(workout: object) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match=r"workout_id|title"):
-        client.add_favorite_workout(workout_id, title=title)
+    with pytest.raises(ValueError, match=r"Workout|workout_id|title"):
+        client.add_favorite_workout(workout)  # type: ignore[arg-type]
     client.close()
     http_client.close()
 
@@ -338,7 +350,7 @@ def test_add_favorite_workout_does_not_retry_timeout() -> None:
     server.write_error = httpx.TimeoutException("timeout")
     client, http_client, _store = _client(server.handler)
     with pytest.raises(TransportError):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     assert server.writes == 1
     client.close()
     http_client.close()
@@ -349,7 +361,7 @@ def test_add_favorite_workout_does_not_retry_rate_limit() -> None:
     server.write_status = 429
     client, http_client, _store = _client(server.handler)
     with pytest.raises(RateLimitError):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     assert server.writes == 1
     client.close()
     http_client.close()
@@ -360,7 +372,7 @@ def test_add_favorite_workout_does_not_retry_server_error() -> None:
     server.write_status = 503
     client, http_client, _store = _client(server.handler)
     with pytest.raises(APIError) as caught:
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     assert caught.value.status_code == 503
     assert server.writes == 1
     client.close()
@@ -372,7 +384,7 @@ def test_add_favorite_workout_status_false_is_response_error() -> None:
     server.write_body = {"status": False, "code": 200, "data": {}}
     client, http_client, _store = _client(server.handler)
     with pytest.raises(ResponseError, match="favorite response failed"):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     client.close()
     http_client.close()
 
@@ -382,7 +394,7 @@ def test_add_favorite_workout_unconfirmed_ids_raise_response_error() -> None:
     server.confirm_items = [_item()]
     client, http_client, _store = _client(server.handler)
     with pytest.raises(ResponseError, match="favorite update was not confirmed"):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     client.close()
     http_client.close()
 
@@ -410,7 +422,7 @@ def test_add_favorite_workout_retries_once_after_rejected_token() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
     client = Client(http_client=http_client, session_store=store, reauth_on_401=True)
     client.login(USERNAME, CALLER_VALUE)
-    workouts = client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+    workouts = client.add_favorite_workout(_catalog())
     assert [workout.workout_id for workout in workouts] == [WORKOUT_ID, OTHER_ID]
     assert calls["login"] == 2
     assert server.reads == 3
@@ -429,7 +441,7 @@ def test_favorite_write_logs_and_errors_omit_private_fields(
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
         pytest.raises(ResponseError, match="favorite update was not confirmed") as caught,
     ):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     text = "".join(
         [
             str(caught.value),
@@ -451,7 +463,7 @@ def test_missing_whoosh_id_rejects_add_favorite_workout() -> None:
 
     client, http_client, _store = _client(handler, whoosh_id=None)
     with pytest.raises(AuthenticationError, match="whoosh_id is missing"):
-        client.add_favorite_workout(OTHER_ID, title=NEW_TITLE)
+        client.add_favorite_workout(_catalog())
     client.close()
     http_client.close()
 

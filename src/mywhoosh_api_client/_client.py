@@ -361,14 +361,14 @@ class Client:
             self._require_ready(token=True)
             return self._with_reauth(self._read_favorites)
 
-    def add_favorite_workout(self, workout_id: str, *, title: str) -> tuple[FavoriteWorkout, ...]:
+    def add_favorite_workout(self, workout: Workout) -> tuple[FavoriteWorkout, ...]:
         """Add one workout to favorites and return the list read back from the server.
 
-        ``workout_id`` must be a decimal number without leading zeros and at
-        most 19 digits. ``title`` must be a non-empty
-        string. The server stores the favorite list as a whole. A change made
-        in the official app between the read and the write is lost. Close the
-        app before calling this method.
+        ``workout`` must be a catalog ``Workout``. ``workout_id`` must be a
+        decimal number without leading zeros and at most 19 digits. ``title``
+        must be a non-empty string. The server stores the favorite list as a
+        whole. A change made in the official app between the read and the
+        write is lost. Close the app before calling this method.
 
         If the workout is already a favorite, the method does not write and
         returns the list from the first read. Otherwise it appends
@@ -384,8 +384,7 @@ class Client:
         ``list_favorite_workouts``.
 
         Args:
-            workout_id: Workout identifier from the catalog or a favorite.
-            title: Workout title stored with the new favorite.
+            workout: Catalog workout to add.
 
         Returns:
             Favorite workouts read back from the server after the write, or
@@ -393,8 +392,9 @@ class Client:
             favorite.
 
         Raises:
-            ValueError: ``workout_id`` is not a decimal number without leading
-                zeros and at most 19 digits, or ``title`` is empty.
+            ValueError: ``workout`` is not a ``Workout``, ``workout_id`` is
+                not a decimal number without leading zeros and at most 19
+                digits, or ``title`` is empty.
             AuthenticationError: The token or ``whoosh_id`` is missing, or the
                 token was rejected.
             RateLimitError: HTTP 429 on the write, or the retry limit was
@@ -406,6 +406,10 @@ class Client:
                 update was not confirmed.
             SessionStoreError: The session could not be read or written.
         """
+        if not isinstance(workout, Workout):
+            raise ValueError("workout must be a Workout")
+        workout_id = workout.workout_id
+        title = workout.title
         _require_workout_id(workout_id)
         _require_title(title)
         with self._lock:
