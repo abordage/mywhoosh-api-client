@@ -69,6 +69,11 @@ def _log_path(url: str) -> str:
     path = url.split("?", 1)[0]
     if path == "":
         return "/"
+    if path.startswith("/v1/task/") and path not in {
+        "/v1/task/date-range-task-list",
+        "/v1/task/create",
+    }:
+        return "/v1/task/{id}"
     return path
 
 
