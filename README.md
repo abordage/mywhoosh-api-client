@@ -58,6 +58,8 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `update_profile` | Writes FTP, weight or height | Yes |
 | `list_calendar` | Returns calendar entries in a period | No |
 | `list_favorite_workouts` | Returns favorite workouts | No |
+| `add_favorite_workout` | Adds one workout to favorites | Yes |
+| `remove_favorite_workout` | Removes one workout from favorites | Yes |
 | `list_workouts` | Returns the ready-made workout catalog | No |
 | `schedule_workout` | Places one workout on the calendar | Yes |
 | `delete_calendar_entry` | Deletes one calendar entry by id | Yes |

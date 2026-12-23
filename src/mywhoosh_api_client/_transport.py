@@ -122,6 +122,8 @@ def send(
     timeout: httpx.Timeout | float,
     user_agent_prefix: str | None = None,
     retry: RetryPolicy,
+    data: dict[str, str] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
 ) -> httpx.Response:
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
@@ -144,6 +146,8 @@ def send(
                 target,
                 headers=request_headers,
                 json=json,
+                data=data,
+                files=files,
                 timeout=timeout,
                 follow_redirects=False,
             )

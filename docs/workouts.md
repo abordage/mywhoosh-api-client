@@ -18,6 +18,18 @@ A missing or empty title is `None`. A missing identifier raises `ResponseError` 
 
 The request address contains `whoosh_id`. The library log does not write that address. `httpx` at INFO writes request URLs, so leave `httpx` below INFO if the log must not contain `whoosh_id`.
 
+`add_favorite_workout` adds one catalog workout to favorites. `remove_favorite_workout` removes one workout by id. Both return the list read back from the server. `workout_id` must be a decimal number without leading zeros and at most 19 digits. `title` must be a non-empty string.
+
+The server stores the favorite list as a whole. A change made in the official app between the read and the write is lost. Close the app before calling these methods. After `TransportError` or a 5xx `APIError` the outcome is unknown: call `list_favorite_workouts`.
+
+```python
+workout = next(item for item in client.list_workouts() if item.workout_id == "42")
+client.add_favorite_workout(workout.workout_id, title=workout.title)
+client.remove_favorite_workout(workout.workout_id)
+```
+
+If the workout is already a favorite, `add_favorite_workout` does not write. If it is already absent, `remove_favorite_workout` does not write. Removing the only favorite writes an empty list.
+
 ## Catalog
 
 `list_workouts` returns the ready-made workouts. The library does not cache the catalog. The download is about 1.5 MB. Keep the result if you need it more than once.
