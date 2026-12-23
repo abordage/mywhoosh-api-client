@@ -5,6 +5,17 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.14.0 (2026-12-23)
+
+### Features
+
+- Add activity metrics ([#63](https://github.com/abordage/mywhoosh-api-client/pull/63),
+  [`6b0ab47`](https://github.com/abordage/mywhoosh-api-client/commit/6b0ab47756bdfa56ea480ab2750375a20eb44dfa))
+
+- Add list_routes ([#64](https://github.com/abordage/mywhoosh-api-client/pull/64),
+  [`5e18576`](https://github.com/abordage/mywhoosh-api-client/commit/5e18576023340e69ea53288b9859166ef61cdf4a))
+
+
 ## v0.13.0 (2026-12-23)
 
 ### Features
