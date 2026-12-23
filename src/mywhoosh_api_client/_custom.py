@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout
 from mywhoosh_api_client._payload import checked_envelope, json_object
 from mywhoosh_api_client._steps import folded_object
-from mywhoosh_api_client._workout_record import parse_workout_record
+from mywhoosh_api_client._workout_record import WorkoutRecord, parse_workout_record
 from mywhoosh_api_client._zip import iter_zip_members
 
 CUSTOM_PATH = "/api/v2/client/custom-workout-upload/0"
 _KIND = "custom workout"
+
+
+@dataclass(frozen=True, slots=True)
+class CustomWorkoutRecord:
+    """One custom workout: the original JSON object and the parsed model."""
+
+    raw: dict[str, object]
+    workout: CustomWorkout
 
 
 def parse_custom_list(content: bytes) -> tuple[int, str | None]:
@@ -35,27 +44,25 @@ def parse_custom_list(content: bytes) -> tuple[int, str | None]:
 
 def parse_custom_archive(payload: bytes, expected: int) -> tuple[CustomWorkout, ...]:
     """Return custom workouts from a ZIP archive."""
-    return tuple(
-        custom_workout_from_record(item) for item in parse_custom_records(payload, expected)
-    )
+    return tuple(item.workout for item in parse_custom_records(payload, expected))
 
 
-def parse_custom_records(payload: bytes, expected: int) -> tuple[dict[str, object], ...]:
-    """Return original custom workout objects from a ZIP archive."""
-    records: list[dict[str, object]] = []
+def parse_custom_records(payload: bytes, expected: int) -> tuple[CustomWorkoutRecord, ...]:
+    """Return original objects paired with parsed custom workouts."""
+    records: list[CustomWorkoutRecord] = []
     seen: set[str] = set()
     for _filename, raw in iter_zip_members(payload, _KIND, _is_custom_workout):
         item = _json_record(raw, f"workouts.{len(records)}")
-        record = parse_workout_record(
+        parsed = parse_workout_record(
             raw,
             f"workouts.{len(records)}",
             _KIND,
             allow_zero_time=True,
         )
-        if record.workout_id in seen:
+        if parsed.workout_id in seen:
             raise ResponseError(f"{_KIND} archive has a duplicate workout id")
-        seen.add(record.workout_id)
-        records.append(item)
+        seen.add(parsed.workout_id)
+        records.append(CustomWorkoutRecord(raw=item, workout=_public_workout(parsed)))
     if len(records) != expected:
         raise ResponseError(f"{_KIND} archive workout count does not match")
     return tuple(records)
@@ -64,7 +71,10 @@ def parse_custom_records(payload: bytes, expected: int) -> tuple[dict[str, objec
 def custom_workout_from_record(item: dict[str, object]) -> CustomWorkout:
     """Return a public custom workout from one original JSON object."""
     raw = json.dumps(item, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
-    record = parse_workout_record(raw, "workout", _KIND, allow_zero_time=True)
+    return _public_workout(parse_workout_record(raw, "workout", _KIND, allow_zero_time=True))
+
+
+def _public_workout(record: WorkoutRecord) -> CustomWorkout:
     return CustomWorkout(
         workout_id=record.workout_id,
         title=record.title,
@@ -74,16 +84,6 @@ def custom_workout_from_record(item: dict[str, object]) -> CustomWorkout:
         intensity_factor=record.intensity_factor,
         steps=record.steps,
     )
-
-
-def custom_record_id(item: dict[str, object]) -> str:
-    """Return the workout identifier of one original JSON object."""
-    return parse_workout_record(
-        json.dumps(item, ensure_ascii=True, separators=(",", ":")).encode("utf-8"),
-        "workout",
-        _KIND,
-        allow_zero_time=True,
-    ).workout_id
 
 
 def _json_record(raw: bytes, prefix: str) -> dict[str, object]:

@@ -515,6 +515,41 @@ def test_invalid_title_raises_before_request() -> None:
     http_client.close()
 
 
+def test_huge_power_raises_before_request() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("request must not be sent")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ValueError, match="power"):
+        client.create_custom_workout(
+            title=TITLE,
+            steps=(
+                WorkoutStep(
+                    step_type=WorkoutStepType.STEADY,
+                    duration=timedelta(seconds=10),
+                    power_start=1e200,
+                    power_end=1e200,
+                ),
+            ),
+        )
+    client.close()
+    http_client.close()
+
+
+def test_surrogate_text_raises_before_request() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("request must not be sent")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ValueError, match="title") as caught:
+        client.create_custom_workout(title="\ud800", steps=_steps())
+    assert "\ud800" not in str(caught.value)
+    with pytest.raises(ValueError, match="description"):
+        client.create_custom_workout(title=TITLE, steps=_steps(), description="\ud800")
+    client.close()
+    http_client.close()
+
+
 def test_invalid_workout_id_raises_before_request() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("request must not be sent")

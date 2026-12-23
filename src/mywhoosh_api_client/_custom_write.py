@@ -7,7 +7,7 @@ import math
 from collections.abc import Sequence
 from datetime import timedelta
 
-from mywhoosh_api_client._custom import custom_record_id, custom_workout_from_record
+from mywhoosh_api_client._custom import CustomWorkoutRecord, custom_workout_from_record
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
 from mywhoosh_api_client._payload import checked_envelope, json_object
@@ -36,6 +36,7 @@ def require_custom_steps(steps: object) -> tuple[WorkoutStep, ...]:
             raise ValueError(f"step {index} must be a workout step")
         _require_step(step, index)
         checked.append(step)
+    _metrics(checked)
     return tuple(checked)
 
 
@@ -43,6 +44,7 @@ def require_custom_title(value: object) -> str:
     """Return a non-empty title."""
     if not isinstance(value, str) or value.strip() == "":
         raise ValueError("title must be a non-empty string")
+    _require_utf8("title", value)
     return value
 
 
@@ -52,6 +54,7 @@ def require_custom_description(value: object) -> str | None:
         return None
     if not isinstance(value, str):
         raise ValueError("description must be a string or None")
+    _require_utf8("description", value)
     return value
 
 
@@ -66,11 +69,11 @@ def next_custom_workout_id(existing: set[int], issued: set[int], now: int) -> in
     return candidate
 
 
-def existing_custom_ids(records: Sequence[dict[str, object]]) -> set[int]:
+def existing_custom_ids(records: Sequence[CustomWorkoutRecord]) -> set[int]:
     """Return numeric identifiers already present in the archive."""
     found: set[int] = set()
     for item in records:
-        workout_id = custom_record_id(item)
+        workout_id = item.workout.workout_id
         if workout_id.isdigit():
             found.add(int(workout_id))
     return found
@@ -171,13 +174,13 @@ def parse_custom_write(content: bytes) -> None:
 
 
 def find_custom_record(
-    records: Sequence[dict[str, object]],
+    records: Sequence[CustomWorkoutRecord],
     workout_id: str,
 ) -> dict[str, object] | None:
     """Return the original record with this identifier, if it is present."""
     for item in records:
-        if custom_record_id(item) == workout_id:
-            return item
+        if item.workout.workout_id == workout_id:
+            return item.raw
     return None
 
 
@@ -198,6 +201,7 @@ def _require_step(step: WorkoutStep, index: int) -> None:
     for message_index, message in enumerate(step.messages, start=1):
         if message.text == "":
             raise ValueError(f"step {index} message {message_index} text must not be empty")
+        _require_utf8(f"step {index} message {message_index} text", message.text)
         offset = _whole_seconds(message.offset, f"step {index} message {message_index} offset")
         if offset < 0 or offset > seconds:
             raise ValueError(
@@ -277,36 +281,51 @@ def _encode_step(step: WorkoutStep, step_id: int) -> dict[str, object]:
 
 
 def _metrics(steps: Sequence[WorkoutStep]) -> tuple[int, float, int]:
-    series = _power_series(steps)
-    total = sum(int(step.duration.total_seconds()) for step in steps)
-    if not series or all(value == 0 for value in series):
+    total = 0
+    fourth_sum = 0.0
+    powered = False
+    try:
+        for step in steps:
+            seconds = int(step.duration.total_seconds())
+            total += seconds
+            fourth_sum += _step_fourth_sum(step, seconds)
+            if step.step_type is not WorkoutStepType.FREE_RIDE:
+                powered = True
+    except OverflowError:
+        raise ValueError("steps power is too large") from None
+    if total <= 0 or not powered:
         return total, 0.0, 0
-    mean_fourth = sum(value**4 for value in series) / len(series)
+    mean_fourth = fourth_sum / total
     intensity = mean_fourth**0.25
-    return total, intensity, math.ceil(total * intensity * intensity / 36)
+    stress = total * intensity * intensity / 36
+    if not math.isfinite(intensity) or not math.isfinite(stress):
+        raise ValueError("steps intensity_factor or tss is not a finite number")
+    return total, intensity, math.ceil(stress)
 
 
-def _power_series(steps: Sequence[WorkoutStep]) -> list[float]:
-    series: list[float] = []
-    for step in steps:
-        seconds = int(step.duration.total_seconds())
-        if step.step_type is WorkoutStepType.FREE_RIDE:
-            series.extend([0.0] * seconds)
-            continue
-        if step.step_type is WorkoutStepType.STEADY:
-            series.extend([float(step.power_start or 0)] * seconds)
-            continue
-        start = float(step.power_start or 0)
-        end = float(step.power_end or 0)
-        if start != end:
-            if seconds == 1:
-                series.append(start)
-            else:
-                for index in range(seconds):
-                    series.append(start + (end - start) * index / (seconds - 1))
-            continue
-        series.extend([start] * seconds)
-    return series
+def _step_fourth_sum(step: WorkoutStep, seconds: int) -> float:
+    if step.step_type is WorkoutStepType.FREE_RIDE:
+        return 0.0
+    if step.step_type is WorkoutStepType.STEADY:
+        return float(step.power_start or 0) ** 4 * seconds
+    start = float(step.power_start or 0)
+    end = float(step.power_end or 0)
+    if start == end:
+        return start**4 * seconds
+    if seconds == 1:
+        return start**4
+    total = 0.0
+    for index in range(seconds):
+        power = start + (end - start) * index / (seconds - 1)
+        total += power**4
+    return total
+
+
+def _require_utf8(name: str, value: str) -> None:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{name} must be valid UTF-8") from None
 
 
 def _drop_sports_mode(item: dict[str, object]) -> None:

@@ -33,7 +33,7 @@ from mywhoosh_api_client._calendar import (
 )
 from mywhoosh_api_client._custom import (
     CUSTOM_PATH,
-    custom_workout_from_record,
+    CustomWorkoutRecord,
     parse_custom_list,
     parse_custom_records,
 )
@@ -500,10 +500,10 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
         operation is sent once more after a rejected token, using the same
-        identifier. After ``TransportError`` or a 5xx ``APIError`` the
-        outcome is unknown: call ``list_custom_workouts`` after a few
-        seconds. A blind retry of ``create_custom_workout`` creates a second
-        workout.
+        identifier. After ``TransportError``, a 5xx ``APIError`` or a
+        ``ResponseError`` from the write the outcome is unknown: call
+        ``list_custom_workouts`` after a few seconds. A blind retry of
+        ``create_custom_workout`` creates a second workout.
 
         Args:
             title: Workout title.
@@ -548,8 +548,9 @@ class Client:
                     description=checked_description,
                     steps=checked_steps,
                 )
+                sent = sent_custom_workout(workout)
                 self._write_custom_workout(workout)
-                return sent_custom_workout(workout)
+                return sent
 
             return self._with_reauth(operation)
 
@@ -577,8 +578,9 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` the whole
         operation is sent once more after a rejected token, starting from the
-        read. After ``TransportError`` or a 5xx ``APIError`` the outcome is
-        unknown: call ``list_custom_workouts`` after a few seconds.
+        read. After ``TransportError``, a 5xx ``APIError`` or a
+        ``ResponseError`` from the write the outcome is unknown: call
+        ``list_custom_workouts`` after a few seconds.
 
         Args:
             workout_id: Custom workout identifier.
@@ -623,8 +625,9 @@ class Client:
                     description=checked_description,
                     steps=checked_steps,
                 )
+                sent = sent_custom_workout(workout)
                 self._write_custom_workout(workout)
-                return sent_custom_workout(workout)
+                return sent
 
             return self._with_reauth(operation)
 
@@ -637,9 +640,9 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. With ``reauth_on_401=True`` it is sent
         once more after a rejected token, because the server did not apply
-        the first one. After ``TransportError`` or a 5xx ``APIError`` the
-        outcome is unknown: call ``list_custom_workouts`` after a few
-        seconds.
+        the first one. After ``TransportError``, a 5xx ``APIError`` or a
+        ``ResponseError`` from the write the outcome is unknown: call
+        ``list_custom_workouts`` after a few seconds.
 
         Args:
             workout_id: Custom workout identifier.
@@ -1154,9 +1157,9 @@ class Client:
         return parse_workout_catalog(payload)
 
     def _read_custom_workouts(self) -> tuple[CustomWorkout, ...]:
-        return tuple(custom_workout_from_record(item) for item in self._read_custom_records())
+        return tuple(item.workout for item in self._read_custom_records())
 
-    def _read_custom_records(self) -> tuple[dict[str, object], ...]:
+    def _read_custom_records(self) -> tuple[CustomWorkoutRecord, ...]:
         response = self._authorized_request(
             "GET",
             CUSTOM_PATH,
