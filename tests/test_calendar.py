@@ -1,9 +1,8 @@
 import logging
 import traceback
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from urllib.parse import parse_qs, urlparse
-from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -255,8 +254,25 @@ def test_list_calendar_rejects_end_not_after_start() -> None:
     http_client.close()
 
 
+class _BerlinFold(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        if dt is None:
+            return None
+        return timedelta(hours=1 if dt.fold else 2)
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        if dt is None:
+            return None
+        return timedelta(hours=0 if dt.fold else 1)
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        if dt is None:
+            return None
+        return "CET" if dt.fold else "CEST"
+
+
 def test_list_calendar_compares_period_bounds_as_instants() -> None:
-    berlin = ZoneInfo("Europe/Berlin")
+    berlin = _BerlinFold()
     start = datetime(2026, 10, 25, 2, 45, tzinfo=berlin)
     end = datetime(2026, 10, 25, 2, 15, tzinfo=berlin, fold=1)
     seen: dict[str, list[str]] = {}
