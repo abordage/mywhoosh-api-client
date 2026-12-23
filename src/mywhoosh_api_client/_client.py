@@ -84,6 +84,7 @@ from mywhoosh_api_client._models import (
     FavoriteWorkout,
     LoginResult,
     Profile,
+    Route,
     Workout,
     WorkoutStep,
 )
@@ -96,6 +97,7 @@ from mywhoosh_api_client._profile import (
     parse_profile,
     player_data_text,
 )
+from mywhoosh_api_client._routes import ROUTES_PATH, parse_routes
 from mywhoosh_api_client._session import MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._transport import (
     DEFAULT_TIMEOUT,
@@ -478,6 +480,31 @@ class Client:
         with self._lock:
             self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._remove_favorite_workout(workout_id))
+
+    def list_routes(self) -> tuple[Route, ...]:
+        """Return free-ride routes from the catalog.
+
+        Results keep the server order. A world without routes adds nothing.
+        The library does not cache the catalog. The download is about 160 KB.
+        Keep the result if you need it more than once.
+
+        Returns:
+            Catalog routes.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The route catalog could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._prepare()
+            return self._with_reauth(self._read_routes)
 
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
@@ -1188,6 +1215,15 @@ class Client:
         if {item.id for item in confirmed} != {favorite_item_id(item) for item in sent}:
             raise ResponseError("favorite update was not confirmed")
         return confirmed
+
+    def _read_routes(self) -> tuple[Route, ...]:
+        response = self._authorized_request(
+            "GET",
+            ROUTES_PATH,
+            json=None,
+            retry=RetryPolicy.READ,
+        )
+        return parse_routes(response.content)
 
     def _read_workouts(self) -> tuple[Workout, ...]:
         response = self._authorized_request(

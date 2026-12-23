@@ -37,6 +37,8 @@ PUBLIC = {
     "Profile",
     "ProfileTotals",
     "RateLimitError",
+    "Route",
+    "RouteType",
     "ResponseError",
     "Session",
     "SessionBusyError",
