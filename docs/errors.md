@@ -26,7 +26,7 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 | Operation | Retries |
 | --- | --- |
 | `login` | HTTP 429 only, up to 3 attempts |
-| `list_activities`, `iter_activities`, `list_calendar`, `list_favorite_workouts`, `list_workouts`, `list_custom_workouts`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
+| `list_activities`, `iter_activities`, `list_calendar`, `list_favorite_workouts`, `list_workouts`, `list_custom_workouts`, `list_routes`, `get_profile`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | Custom workout archive download inside `list_custom_workouts`, `create_custom_workout` and `update_custom_workout` | HTTP 404: wait 0.5, 1, 2 and 4 seconds, read the list again and download the new archive, up to 5 attempts. If HTTP 404 remains, retry the read later |
 | `download_fit` address request, FIT file download, catalog ZIP download and custom workout ZIP download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | Profile update | An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. When the client was created with `username` and `password`, it is sent once more after a rejected token, because the server did not apply the first one. |

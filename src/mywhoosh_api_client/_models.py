@@ -20,6 +20,15 @@ class SportType(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RouteType(StrEnum):
+    """Route type: circuit, sprint, sprint with a loop, or unknown."""
+
+    CIRCUIT = "circuit"
+    SPRINT = "sprint"
+    SPRINT_WITH_LOOP = "sprint_with_loop"
+    UNKNOWN = "unknown"
+
+
 _ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
 
 
@@ -169,6 +178,25 @@ class CalendarEntryState(StrEnum):
     NOT_STARTED = "not_started"
     COMPLETED = "completed"
     UNKNOWN = "unknown"
+
+
+class Route(BaseModel):
+    """One free-ride route. Distance is kilometres. Elevation is gain in metres.
+
+    ``id``, ``name`` and ``world`` are shown in ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    world: str = Field(min_length=1)
+    distance_km: float = Field(repr=False)
+    elevation_m: float = Field(repr=False)
+    difficulty: int = Field(repr=False)
+    type: RouteType = Field(repr=False)
+    description: str | None = Field(default=None, repr=False)
+    available_for_free_ride: bool = Field(repr=False)
 
 
 class FavoriteWorkout(BaseModel):
