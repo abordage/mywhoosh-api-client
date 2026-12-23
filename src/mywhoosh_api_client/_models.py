@@ -145,6 +145,25 @@ class FavoriteWorkout(BaseModel):
         return "FavoriteWorkout()"
 
 
+class Workout(BaseModel):
+    """One catalog workout. Duration is ``time`` in seconds.
+
+    The identifier, title, description and ``tss`` are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    workout_id: str = Field(min_length=1, repr=False)
+    title: str = Field(min_length=1, repr=False)
+    description: str | None = Field(default=None, repr=False)
+    duration: timedelta
+    tss: float | None = Field(default=None, repr=False)
+    category: str = Field(min_length=1)
+
+    def __repr__(self) -> str:
+        return f"Workout(duration={self.duration!r}, category={self.category!r})"
+
+
 class CalendarEntry(BaseModel):
     """One calendar entry. Times are UTC.
 

@@ -39,7 +39,7 @@ from mywhoosh_api_client._errors import (
     TransportError,
 )
 from mywhoosh_api_client._favorites import FAVORITE_PATH, FAVORITE_TYPE, parse_favorites
-from mywhoosh_api_client._file import download_fit_file
+from mywhoosh_api_client._file import download_file, download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import (
     Activity,
@@ -48,6 +48,7 @@ from mywhoosh_api_client._models import (
     FavoriteWorkout,
     LoginResult,
     Profile,
+    Workout,
 )
 from mywhoosh_api_client._payload import json_object
 from mywhoosh_api_client._profile import (
@@ -65,6 +66,7 @@ from mywhoosh_api_client._transport import (
     send,
     validate_user_agent_prefix,
 )
+from mywhoosh_api_client._workouts import LIBRARY_PATH, parse_library_zip_url, parse_workout_catalog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -319,6 +321,30 @@ class Client:
         with self._lock:
             self._require_ready(token=True)
             return self._with_reauth(self._read_favorites)
+
+    def list_workouts(self) -> tuple[Workout, ...]:
+        """Return ready-made workouts from the catalog.
+
+        The library does not cache the catalog. The download is about 1.52 MB.
+        An application can keep the result.
+
+        Returns:
+            Catalog workouts.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The catalog address or the ZIP archive could not
+                be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._require_ready(token=True)
+            return self._with_reauth(self._read_workouts)
 
     def schedule_workout(
         self,
@@ -720,6 +746,22 @@ class Client:
             retry=RetryPolicy.READ,
         )
         return parse_favorites(response.content)
+
+    def _read_workouts(self) -> tuple[Workout, ...]:
+        response = self._authorized_request(
+            "GET",
+            LIBRARY_PATH,
+            json=None,
+            retry=RetryPolicy.READ,
+        )
+        url = parse_library_zip_url(response.content)
+        payload = download_file(
+            self._http,
+            url,
+            timeout=self._timeout,
+            user_agent_prefix=self._user_agent_prefix,
+        )
+        return parse_workout_catalog(payload)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()

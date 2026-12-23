@@ -79,6 +79,16 @@ def optional_text(value: object, field: str, kind: str) -> str | None:
     return value
 
 
+def optional_tss(value: object, field: str, kind: str) -> float | None:
+    """Return a training stress score, or ``None`` when it is missing."""
+    if value is None:
+        return None
+    number = finite_number(value)
+    if number is None:
+        raise ResponseError(f"{kind} response is incomplete: {field}")
+    return number
+
+
 def finite_number(value: object) -> float | None:
     """Return a finite non-negative number, or ``None`` if the value is unusable."""
     if isinstance(value, bool) or not isinstance(value, int | float):
