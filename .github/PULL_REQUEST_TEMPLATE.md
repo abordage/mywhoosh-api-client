@@ -8,10 +8,11 @@
 
 ## MyWhoosh API
 
-<!-- Paths, fields or responses this change relies on, and whether a live check confirmed them or they are preliminary. Write "None" if the change does not touch the API. Never paste a raw response. -->
+<!-- Endpoints, fields, units and error behaviour this change relies on, as facts. Write "None" if the change does not touch the API. Do not describe test runs, dates or the account used. -->
 
 ## Checklist
 
 - [ ] No password, token, email address or raw account response in code, tests, fixtures, logs or this description.
+- [ ] No details about the account, its owner or test runs.
 - [ ] README and docstrings describe the new behaviour.
 - [ ] CHANGELOG.md is not edited by hand.
