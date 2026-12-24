@@ -9,8 +9,8 @@
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
 | `APIError` | The server returned an unsuccessful HTTP status | Inspect `status_code`. `delete_calendar_entry` does not raise it for an entry that is already gone |
-| `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on a write, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read |
-| `TransportError` | A read timed out or dropped, a write request was not sent, or the client is closed | Open a new client if this one is closed. Retry a read |
+| `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on a write, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. A write that raised this error was not applied and can be retried |
+| `TransportError` | A read timed out or dropped, a write request was not sent, or the client is closed | Open a new client if this one is closed. Retry a read. A write that raised this error was not sent and can be retried |
 | `ResponseError` | A read body could not be parsed, or a write was refused with body code 400-499 | Do not retry blindly. Fix the request if the server named a refusal |
 | `WriteOutcomeUnknownError` | A write was sent, but it is unknown whether the server applied it | See [Unknown write outcome](#unknown-write-outcome) |
 | `WorkoutNotFoundError` | `update_custom_workout` did not find the workout in the current list | Wait a few seconds after `create_custom_workout`, then call `list_custom_workouts`. The write is not sent |
@@ -22,7 +22,7 @@
 
 A rejected token raises `AuthenticationError`. After automatic login, a repeated rejection may raise `APIError`.
 
-`WriteOutcomeUnknownError.__cause__` is the library error that reported the failure: `APIError` with `status_code`, `TransportError` or `ResponseError`.
+`WriteOutcomeUnknownError.__cause__` is the library error that reported the failure. For `APIError` that cause has `status_code`.
 
 ## Unknown write outcome
 

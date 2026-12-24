@@ -8,7 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Self, TypeVar
+from typing import TYPE_CHECKING, Self, TypeVar, overload
 from urllib.parse import quote
 
 import httpx
@@ -436,12 +436,10 @@ class Client:
         _require_title(title)
         with self._lock:
             self._prepare(whoosh_id=True)
-            unchanged, sent = self._with_reauth(lambda: self._write_favorite_add(workout_id, title))
-            if unchanged is not None:
-                return unchanged
-            if sent is None:
-                raise AssertionError("favorite write did not return items")
-            return self._confirm_favorite_write("add_favorite_workout", sent)
+            return self._finish_favorite_write(
+                "add_favorite_workout",
+                lambda: self._write_favorite_add(workout_id, title),
+            )
 
     def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
         """Remove one workout from favorites and return the list read back from the server.
@@ -490,12 +488,10 @@ class Client:
         _require_workout_id(workout_id)
         with self._lock:
             self._prepare(whoosh_id=True)
-            unchanged, sent = self._with_reauth(lambda: self._write_favorite_remove(workout_id))
-            if unchanged is not None:
-                return unchanged
-            if sent is None:
-                raise AssertionError("favorite write did not return items")
-            return self._confirm_favorite_write("remove_favorite_workout", sent)
+            return self._finish_favorite_write(
+                "remove_favorite_workout",
+                lambda: self._write_favorite_remove(workout_id),
+            )
 
     def list_routes(self) -> tuple[Route, ...]:
         """Return free-ride routes from the catalog.
@@ -934,10 +930,9 @@ class Client:
         An update is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. The write
-        response body is not parsed. If the write was sent and it is unknown
-        whether the server applied it, or the confirming read failed, the
-        method raises ``WriteOutcomeUnknownError``.
+        token, because the server did not apply the first one. If the write
+        was sent and it is unknown whether the server applied it, or the
+        confirming read failed, the method raises ``WriteOutcomeUnknownError``.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
@@ -1082,27 +1077,25 @@ class Client:
         return parse_calendar(response.content)
 
     def _create_calendar_entry(self, body: dict[str, object]) -> CalendarEntry:
-        response = self._write_request(
+        return self._write(
             "schedule_workout",
             "POST",
             CALENDAR_CREATE_PATH,
             json=body,
             base_url=SERVICE_BASE_URL,
+            parser=parse_created_entry,
         )
-        return self._parse_write("schedule_workout", parse_created_entry, response.content)
 
     def _delete_calendar_entry(self, path: str) -> None:
-        response = self._write_request(
+        self._write(
             "delete_calendar_entry",
             "DELETE",
             path,
             json=None,
             base_url=SERVICE_BASE_URL,
+            parser=parse_deleted_entry,
             accept_error=missing_calendar_entry,
         )
-        if response.status_code == 404:
-            return
-        self._parse_write("delete_calendar_entry", parse_deleted_entry, response.content)
 
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
         response = self._authorized_request(
@@ -1163,7 +1156,7 @@ class Client:
             "Authorization": "",
             "PlayerData": player_data,
         }
-        self._write_request(
+        self._write(
             "update_profile",
             "PUT",
             PROFILE_PATH,
@@ -1190,24 +1183,34 @@ class Client:
         self,
         workout_id: str,
         title: str,
-    ) -> tuple[tuple[FavoriteWorkout, ...] | None, tuple[dict[str, object], ...] | None]:
+    ) -> tuple[tuple[dict[str, object], ...], bool]:
         items = self._read_favorite_items()
         if any(favorite_item_id(item) == workout_id for item in items):
-            return favorites_from_items(items), None
+            return items, False
         sent = (*items, new_favorite_item(workout_id, title))
         self._write_favorite_items("add_favorite_workout", sent)
-        return None, sent
+        return sent, True
 
     def _write_favorite_remove(
         self,
         workout_id: str,
-    ) -> tuple[tuple[FavoriteWorkout, ...] | None, tuple[dict[str, object], ...] | None]:
+    ) -> tuple[tuple[dict[str, object], ...], bool]:
         items = self._read_favorite_items()
         kept = tuple(item for item in items if favorite_item_id(item) != workout_id)
         if len(kept) == len(items):
-            return favorites_from_items(items), None
+            return items, False
         self._write_favorite_items("remove_favorite_workout", kept)
-        return None, kept
+        return kept, True
+
+    def _finish_favorite_write(
+        self,
+        operation: str,
+        writer: Callable[[], tuple[tuple[dict[str, object], ...], bool]],
+    ) -> tuple[FavoriteWorkout, ...]:
+        items, written = self._with_reauth(writer)
+        if not written:
+            return favorites_from_items(items)
+        return self._confirm_favorite_write(operation, items)
 
     def _write_favorite_items(
         self,
@@ -1215,7 +1218,7 @@ class Client:
         items: tuple[dict[str, object], ...],
     ) -> None:
         _session, whoosh_id = self._session_with_whoosh_id()
-        response = self._write_request(
+        self._write(
             operation,
             "POST",
             FAVORITE_UPLOAD_PATH,
@@ -1229,8 +1232,8 @@ class Client:
                 )
             },
             base_url=FAVORITE_BASE_URL,
+            parser=parse_favorite_write,
         )
-        self._parse_write(operation, parse_favorite_write, response.content)
 
     def _confirm_favorite_write(
         self,
@@ -1307,24 +1310,24 @@ class Client:
         raise AssertionError("custom archive retry loop ended without a result")
 
     def _write_custom_workout(self, operation: str, workout: dict[str, object]) -> None:
-        response = self._write_request(
+        self._write(
             operation,
             "POST",
             CUSTOM_WRITE_PATH,
             json=custom_write_body(workout),
             base_url=COACHING_BASE_URL,
+            parser=parse_custom_write,
         )
-        self._parse_write(operation, parse_custom_write, response.content)
 
     def _delete_custom_workout(self, path: str) -> None:
-        response = self._write_request(
+        self._write(
             "delete_custom_workout",
             "DELETE",
             path,
             json=None,
             base_url=COACHING_BASE_URL,
+            parser=parse_custom_write,
         )
-        self._parse_write("delete_custom_workout", parse_custom_write, response.content)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -1431,21 +1434,54 @@ class Client:
         if token and not self._token_present():
             raise AuthenticationError("token is missing")
 
-    def _write_request(
+    @overload
+    def _write(
         self,
         operation: str,
         method: str,
         url: str,
         *,
         json: object | None,
+        parser: None = None,
         base_url: str = DEFAULT_BASE_URL,
         rejected: frozenset[int] = frozenset(),
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
         accept_error: Callable[[int, bytes], bool] | None = None,
-    ) -> Response:
+    ) -> None: ...
+
+    @overload
+    def _write(
+        self,
+        operation: str,
+        method: str,
+        url: str,
+        *,
+        json: object | None,
+        parser: Callable[[bytes], _T],
+        base_url: str = DEFAULT_BASE_URL,
+        rejected: frozenset[int] = frozenset(),
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+        accept_error: Callable[[int, bytes], bool] | None = None,
+    ) -> _T: ...
+
+    def _write(
+        self,
+        operation: str,
+        method: str,
+        url: str,
+        *,
+        json: object | None,
+        parser: Callable[[bytes], _T] | None = None,
+        base_url: str = DEFAULT_BASE_URL,
+        rejected: frozenset[int] = frozenset(),
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+        accept_error: Callable[[int, bytes], bool] | None = None,
+    ) -> _T | None:
         try:
-            return self._authorized_request(
+            response = self._authorized_request(
                 method,
                 url,
                 json=json,
@@ -1456,17 +1492,11 @@ class Client:
                 files=files,
                 accept_error=accept_error,
             )
-        except WriteOutcomeUnknownError as exc:
-            raise WriteOutcomeUnknownError(f"{operation} outcome is unknown") from exc.__cause__
-
-    def _parse_write(
-        self,
-        operation: str,
-        parser: Callable[[bytes], _T],
-        content: bytes,
-    ) -> _T:
-        try:
-            return parser(content)
+            if parser is None:
+                return None
+            if accept_error is not None and accept_error(response.status_code, response.content):
+                return None
+            return parser(response.content)
         except WriteOutcomeUnknownError as exc:
             raise WriteOutcomeUnknownError(f"{operation} outcome is unknown") from exc.__cause__
 

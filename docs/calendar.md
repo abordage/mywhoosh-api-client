@@ -102,7 +102,7 @@ Deleting an entry that is already gone is not an error. After `WriteOutcomeUnkno
 
 HTTP 404 that does not report a missing entry raises `APIError`.
 
-The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`.
+The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response.
 
 `httpx` writes the request address at INFO, including the entry id in a delete path. See [Activities and FIT](activities.md) for the logger setting.
 
