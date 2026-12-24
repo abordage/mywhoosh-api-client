@@ -45,7 +45,7 @@ from mywhoosh_api_client._models import (
     WorkoutStepType,
     ZwoWorkout,
 )
-from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
+from mywhoosh_api_client._session import FileSessionStore, MemorySessionStore, Session, SessionStore
 from mywhoosh_api_client._zwo import format_zwo, parse_zwo
 
 __all__ = [
@@ -67,6 +67,7 @@ __all__ = [
     "FileSessionStore",
     "Gender",
     "LoginResult",
+    "MemorySessionStore",
     "MyWhooshError",
     "PowerPassport",
     "Profile",

@@ -132,7 +132,7 @@ def test_repr_omits_private_favorite_fields() -> None:
     workout = FavoriteWorkout(id=WORKOUT_ID, title=TITLE)
     text = repr(workout)
     assert text == f"FavoriteWorkout(id={WORKOUT_ID!r})"
-    assert str(workout) == f"id={WORKOUT_ID!r}"
+    assert str(workout) == repr(workout)
     assert TITLE not in text
 
 

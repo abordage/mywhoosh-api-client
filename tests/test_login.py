@@ -120,6 +120,8 @@ def test_login_stores_token_and_sends_default_platform_and_device_name() -> None
     assert body["DeviceName"] == "mywhoosh-api-client"
     assert ACCESS not in repr(result)
     assert "secret-refresh" not in repr(result)
+    assert result.whoosh_id not in repr(result)
+    assert repr(result) == "LoginResult()"
     assert CALLER_VALUE not in repr(client)
     assert ACCESS not in repr(client)
     device_id = body["DeviceId"]

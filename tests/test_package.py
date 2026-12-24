@@ -37,6 +37,7 @@ PUBLIC = {
     "FileSessionStore",
     "Gender",
     "LoginResult",
+    "MemorySessionStore",
     "MyWhooshError",
     "PowerPassport",
     "Profile",
