@@ -125,7 +125,7 @@ A missing or empty description is `None`. A missing `tss` or intensity factor is
 
 `create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
 
-`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error.
+`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `ResponseError`.
 
 `None` leaves a field unchanged. `description=""` clears the description. New steps replace the old steps as a whole. Settings of the old steps that the library does not expose are reset.
 
@@ -170,6 +170,20 @@ created = client.create_custom_workout(
 )
 ```
 
+`get_free_workout_slots` returns the number of free custom workout slots. Each new custom workout occupies one slot. Changing a workout does not occupy a slot. Deleting a workout frees a slot. A negative value is returned as sent. Check the number before `create_custom_workout`:
+
+```python
+from datetime import timedelta
+
+from mywhoosh_api_client import WorkoutStep
+
+if client.get_free_workout_slots() > 0:
+    created = client.create_custom_workout(
+        title="VO2max 5x4",
+        steps=[WorkoutStep.steady(timedelta(minutes=20), power=0.75)],
+    )
+```
+
 ### Update
 
 Take the steps from `list_custom_workouts`, replace one with `model_copy`, and send the whole set.
@@ -187,5 +201,7 @@ client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 ```python
 client.delete_custom_workout(workout.id)
 ```
+
+The server does not always delete at once. Of two deletes in a row, only the first can take effect even when both are accepted. Before the next delete, read the list and confirm that the previous workout is gone.
 
 If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts`. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments.

@@ -35,6 +35,7 @@ from mywhoosh_api_client._calendar import (
     parse_deleted_entry,
     schedule_workout_body,
 )
+from mywhoosh_api_client._credits import CREDITS_PATH, parse_free_workout_slots
 from mywhoosh_api_client._custom import (
     CUSTOM_PATH,
     CustomWorkoutRecord,
@@ -49,6 +50,7 @@ from mywhoosh_api_client._custom_write import (
     existing_custom_ids,
     find_custom_record,
     next_custom_workout_id,
+    parse_custom_delete,
     parse_custom_write,
     require_custom_description,
     require_custom_steps,
@@ -735,7 +737,9 @@ class Client:
         """Delete one custom workout by id.
 
         The method does not read the list first. A missing workout is not an
-        error: the server accepts that delete.
+        error: the server accepts that delete. If the workout is used in a
+        plan, the server can refuse the delete with HTTP 200 and
+        ``error`` true. That refusal raises ``ResponseError``.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
@@ -758,7 +762,8 @@ class Client:
                 closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: The write was refused with body code 400-499.
+            ResponseError: The write was refused with body code 400-499, or
+                the delete was refused because the workout is used in a plan.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -766,6 +771,31 @@ class Client:
         with self._lock:
             self._prepare()
             self._with_reauth(lambda: self._delete_custom_workout(path))
+
+    def get_free_workout_slots(self) -> int:
+        """Return the number of free custom workout slots.
+
+        Each new custom workout occupies one slot. Changing a workout does
+        not occupy a slot. Deleting a workout frees a slot. A negative
+        value is returned as sent.
+
+        Returns:
+            Free custom workout slots.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The credits body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._prepare()
+            return self._with_reauth(self._read_free_workout_slots)
 
     def list_custom_workouts(self) -> tuple[CustomWorkout, ...]:
         """Return custom workouts of the logged-in account.
@@ -1338,6 +1368,16 @@ class Client:
         )
         return parse_workout_catalog(payload)
 
+    def _read_free_workout_slots(self) -> int:
+        response = self._authorized_request(
+            "GET",
+            CREDITS_PATH,
+            json=None,
+            base_url=COACHING_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_free_workout_slots(response.content)
+
     def _read_custom_workouts(self) -> tuple[CustomWorkout, ...]:
         return tuple(item.workout for item in self._read_custom_records())
 
@@ -1368,7 +1408,7 @@ class Client:
             path,
             json=None,
             base_url=COACHING_BASE_URL,
-            parser=_parse_custom_write,
+            parser=_parse_custom_delete,
         )
 
     def _read_fit(self, file_id: str) -> bytes:
@@ -1670,3 +1710,7 @@ def _parse_favorite_write(response: Response) -> None:
 
 def _parse_custom_write(response: Response) -> None:
     parse_custom_write(response.content)
+
+
+def _parse_custom_delete(response: Response) -> None:
+    parse_custom_delete(response.content)
