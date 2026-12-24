@@ -397,11 +397,13 @@ class Client:
     def add_favorite_workout(self, workout: Workout) -> tuple[FavoriteWorkout, ...]:
         """Add one workout to favorites and return the list read back from the server.
 
-        ``workout`` must be a catalog ``Workout``. ``workout.id`` must be a
-        decimal number without leading zeros and at most 19 digits. ``title``
-        must be a non-empty string. The server stores the favorite list as a
-        whole. A change made in the official app between the read and the
-        write is lost. Close the app before calling this method.
+        ``workout`` must be a catalog ``Workout``. An id is not enough: the
+        server stores the title, and the client cannot take it from the id
+        alone. ``workout.id`` must be a decimal number without leading zeros
+        and at most 19 digits. ``title`` must be a non-empty string. The
+        server stores the favorite list as a whole. A change made in the
+        official app between the read and the write is lost. Close the app
+        before calling this method.
 
         If the workout is already a favorite, the method does not write and
         returns the list from the first read. Otherwise it appends
@@ -455,13 +457,16 @@ class Client:
                 lambda: self._write_favorite_add(workout_id, title),
             )
 
-    def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
+    def remove_favorite_workout(
+        self, workout: Workout | FavoriteWorkout | str
+    ) -> tuple[FavoriteWorkout, ...]:
         """Remove one workout from favorites and return the list read back from the server.
 
-        ``workout_id`` must be a decimal number without leading zeros and at
-        most 19 digits. The server stores the favorite
-        list as a whole. A change made in the official app between the read
-        and the write is lost. Close the app before calling this method.
+        ``workout`` is a catalog ``Workout``, a ``FavoriteWorkout`` or a
+        workout id. The id must be a decimal number without leading zeros and
+        at most 19 digits. The server stores the favorite list as a whole. A
+        change made in the official app between the read and the write is
+        lost. Close the app before calling this method.
 
         If the workout is already absent, the method does not write and
         returns the list from the first read. Remaining items go back
@@ -477,14 +482,15 @@ class Client:
         ``WriteOutcomeUnknownError``.
 
         Args:
-            workout_id: Workout identifier of the favorite to remove.
+            workout: Catalog workout, favorite workout or workout identifier.
 
         Returns:
             Favorite workouts read back from the server after the write, or
             the list from the first read when the workout was already absent.
 
         Raises:
-            ValueError: ``workout_id`` is not a decimal number without leading
+            ValueError: ``workout`` is not a ``Workout``, ``FavoriteWorkout``
+                or an id, or the id is not a decimal number without leading
                 zeros and at most 19 digits.
             AuthenticationError: The token or ``whoosh_id`` is missing, the
                 token was rejected, or automatic login failed.
@@ -499,6 +505,12 @@ class Client:
                 write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
+        workout_id = _id_from_object_or_id(
+            "workout",
+            workout,
+            (Workout, FavoriteWorkout),
+            "a Workout, FavoriteWorkout or an id",
+        )
         _require_workout_id(workout_id)
         with self._lock:
             self._prepare(whoosh_id=True)
@@ -663,7 +675,7 @@ class Client:
 
     def update_custom_workout(
         self,
-        workout_id: str,
+        workout: CustomWorkout | str,
         *,
         title: str | None = None,
         description: str | None = None,
@@ -689,7 +701,7 @@ class Client:
         raises ``WriteOutcomeUnknownError``.
 
         Args:
-            workout_id: Custom workout identifier.
+            workout: Custom workout or custom workout identifier.
             title: New title, or ``None`` to leave it unchanged.
             description: New description, ``""`` to clear it, or ``None`` to
                 leave it unchanged.
@@ -714,6 +726,9 @@ class Client:
                 or the write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
+        workout_id = _id_from_object_or_id(
+            "workout", workout, (CustomWorkout,), "a CustomWorkout or an id"
+        )
         _require_workout_id(workout_id)
         if title is None and description is None and steps is None:
             raise ValueError("title, description or steps must be given")
@@ -740,8 +755,8 @@ class Client:
 
             return self._with_reauth(operation)
 
-    def delete_custom_workout(self, workout_id: str) -> None:
-        """Delete one custom workout by id.
+    def delete_custom_workout(self, workout: CustomWorkout | str) -> None:
+        """Delete one custom workout.
 
         The method does not read the list before the write. A missing workout
         is not an error: the server accepts that delete. If the workout is
@@ -766,11 +781,12 @@ class Client:
         ``WriteOutcomeUnknownError``.
 
         Args:
-            workout_id: Custom workout identifier.
+            workout: Custom workout or custom workout identifier.
 
         Raises:
-            ValueError: ``workout_id`` is not a decimal number without leading
-                zeros and at most 19 digits.
+            ValueError: ``workout`` is not a ``CustomWorkout`` or an id, or
+                the id is not a decimal number without leading zeros and at
+                most 19 digits.
             AuthenticationError: The token is missing or was rejected, or
                 automatic login failed.
             RateLimitError: HTTP 429 on the write.
@@ -783,6 +799,9 @@ class Client:
                 the delete was refused because the workout is used in a plan.
             SessionStoreError: The session could not be read or written.
         """
+        workout_id = _id_from_object_or_id(
+            "workout", workout, (CustomWorkout,), "a CustomWorkout or an id"
+        )
         _require_workout_id(workout_id)
         path = custom_delete_path(workout_id)
         with self._lock:
@@ -888,8 +907,8 @@ class Client:
             self._prepare()
             return self._with_reauth(lambda: self._create_calendar_entry(body))
 
-    def delete_calendar_entry(self, entry_id: str) -> None:
-        """Delete one calendar entry by id.
+    def delete_calendar_entry(self, entry: CalendarEntry | str) -> None:
+        """Delete one calendar entry.
 
         The method deletes the entry with that id, including a completed
         entry if the server allows it. It does not check the entry state.
@@ -906,10 +925,11 @@ class Client:
         raises ``WriteOutcomeUnknownError``.
 
         Args:
-            entry_id: Calendar entry identifier.
+            entry: Calendar entry or calendar entry identifier.
 
         Raises:
-            ValueError: ``entry_id`` is empty or unsafe for the request path.
+            ValueError: ``entry`` is not a ``CalendarEntry`` or an id, or the
+                id is empty or unsafe for the request path.
             AuthenticationError: The token is missing or was rejected, or
                 automatic login failed.
             RateLimitError: HTTP 429 on the write.
@@ -922,6 +942,9 @@ class Client:
             ResponseError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
+        entry_id = _id_from_object_or_id(
+            "entry", entry, (CalendarEntry,), "a CalendarEntry or an id"
+        )
         path = calendar_entry_path(entry_id)
         with self._lock:
             self._prepare()
@@ -1745,6 +1768,21 @@ def _activity_file_id(activity: object) -> str:
 def _require_title(value: object) -> None:
     if not isinstance(value, str) or value.strip() == "":
         raise ValueError("title must be a non-empty string")
+
+
+def _id_from_object_or_id(
+    name: str,
+    value: object,
+    allowed: tuple[type, ...],
+    allowed_text: str,
+) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, allowed):
+        identifier = getattr(value, "id", None)
+        if isinstance(identifier, str):
+            return identifier
+    raise ValueError(f"{name} must be {allowed_text}")
 
 
 def _require_workout_id(value: object) -> None:

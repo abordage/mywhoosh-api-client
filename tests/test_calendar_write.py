@@ -584,3 +584,30 @@ def test_schedule_workout_keeps_other_timezone_start() -> None:
     assert body["TaskStartedTimeEpoc"] == START_EPOCH
     client.close()
     http_client.close()
+
+
+def test_delete_calendar_entry_accepts_calendar_entry() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        return httpx.Response(200, json=_ok({"id": ENTRY_ID}))
+
+    client, http_client, _store = _client(handler)
+    client.delete_calendar_entry(_entry())
+    assert unquote(seen["path"].rsplit("/", 1)[-1]) == ENTRY_ID
+    client.close()
+    http_client.close()
+
+
+def test_delete_calendar_entry_rejects_other_types_without_values() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("request must not be sent")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ValueError, match="CalendarEntry or an id") as caught:
+        client.delete_calendar_entry(_workout())  # type: ignore[arg-type]
+    assert ENTRY_ID not in str(caught.value)
+    assert TITLE not in str(caught.value)
+    client.close()
+    http_client.close()

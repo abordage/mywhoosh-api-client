@@ -485,3 +485,38 @@ def test_closed_client_rejects_remove_favorite_workout() -> None:
     with pytest.raises(TransportError, match="client is closed"):
         client.remove_favorite_workout(WORKOUT_ID)
     http_client.close()
+
+
+def test_remove_favorite_workout_accepts_workout_objects() -> None:
+    server = _Favorites(
+        [
+            _item(workoutId=7, workoutName="Second"),
+            _item(),
+        ]
+    )
+    client, http_client, _store = _client(server.handler)
+    workouts = client.remove_favorite_workout(_catalog())
+    assert workouts == (FavoriteWorkout(id=WORKOUT_ID, title=TITLE),)
+    server = _Favorites()
+    client.close()
+    http_client.close()
+    client, http_client, _store = _client(server.handler)
+    workouts = client.remove_favorite_workout(FavoriteWorkout(id=WORKOUT_ID, title=TITLE))
+    assert workouts == ()
+    client.close()
+    http_client.close()
+
+
+def test_remove_favorite_workout_rejects_other_types_without_values() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("request must not be sent")
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ValueError, match="Workout, FavoriteWorkout or an id") as caught:
+        client.remove_favorite_workout(
+            CustomWorkout(id=WORKOUT_ID, title=TITLE, duration=timedelta(hours=1))  # type: ignore[arg-type]
+        )
+    assert WORKOUT_ID not in str(caught.value)
+    assert TITLE not in str(caught.value)
+    client.close()
+    http_client.close()
