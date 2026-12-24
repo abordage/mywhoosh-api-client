@@ -14,7 +14,12 @@ from mywhoosh_api_client._custom import (
     CustomWorkoutRecord,
     custom_workout_from_record,
 )
-from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
+from mywhoosh_api_client._errors import (
+    AuthenticationError,
+    RequestRefusedError,
+    ResponseError,
+    TokenRejectedError,
+)
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
 from mywhoosh_api_client._payload import checked_write_envelope, int_code, write_json_object
 
@@ -190,7 +195,7 @@ def parse_custom_delete(content: bytes) -> None:
     if int_code(payload) == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if payload.get("error") is True:
-        raise ResponseError(f"{_KIND} delete was refused")
+        raise RequestRefusedError(f"{_KIND} delete was refused", code=int_code(payload))
     checked_write_envelope(payload, _KIND)
 
 

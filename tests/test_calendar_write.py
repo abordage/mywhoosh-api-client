@@ -16,6 +16,7 @@ from mywhoosh_api_client import (
     CalendarEntryType,
     Client,
     CustomWorkout,
+    RequestRefusedError,
     ResponseError,
     Session,
     SportType,
@@ -312,14 +313,14 @@ def test_schedule_workout_retries_once_after_rejected_token() -> None:
     http_client.close()
 
 
-def test_schedule_workout_status_false_is_response_error() -> None:
+def test_schedule_workout_status_false_is_write_outcome_unknown() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"status": False, "code": 200, "data": _record()})
 
     client, http_client, _store = _client(handler)
     with pytest.raises(WriteOutcomeUnknownError, match="schedule_workout") as caught:
         _schedule(client)
-    assert isinstance(caught.value.__cause__, ResponseError)
+    assert isinstance(caught.value.__cause__, RequestRefusedError)
     client.close()
     http_client.close()
 

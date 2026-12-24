@@ -47,6 +47,14 @@ class TransportError(MyWhooshError):
     """The request failed before a usable HTTP response arrived."""
 
 
+class RequestRefusedError(MyWhooshError):
+    """The server read the request and refused it in the response body."""
+
+    def __init__(self, message: str, *, code: int | None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class ResponseError(MyWhooshError):
     """The server returned a response that could not be parsed."""
 

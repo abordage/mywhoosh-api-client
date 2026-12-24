@@ -14,6 +14,7 @@ from mywhoosh_api_client import (
     AuthenticationError,
     Client,
     RateLimitError,
+    RequestRefusedError,
     ResponseError,
     Session,
     TransportError,
@@ -515,7 +516,7 @@ def test_download_error_flag_does_not_read_the_address() -> None:
         return httpx.Response(200, content=FIT)
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="code 500") as caught:
+    with pytest.raises(RequestRefusedError, match="code 500") as caught:
         client.download_fit(_activity())
     assert FILE_URL not in str(caught.value)
     assert calls["file"] == 0
@@ -766,7 +767,7 @@ def test_download_error_without_code_fails() -> None:
         return httpx.Response(200, content=FIT)
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="download response failed"):
+    with pytest.raises(RequestRefusedError, match="download response failed"):
         client.download_fit(_activity())
     client.close()
     http_client.close()
@@ -779,7 +780,7 @@ def test_download_unexpected_code_fails() -> None:
         return httpx.Response(200, content=FIT)
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="code 500"):
+    with pytest.raises(RequestRefusedError, match="code 500"):
         client.download_fit(_activity())
     client.close()
     http_client.close()

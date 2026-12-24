@@ -14,6 +14,7 @@ from mywhoosh_api_client import (
     CustomWorkout,
     FavoriteWorkout,
     RateLimitError,
+    RequestRefusedError,
     ResponseError,
     Session,
     TransportError,
@@ -383,13 +384,13 @@ def test_add_favorite_workout_does_not_retry_server_error() -> None:
     http_client.close()
 
 
-def test_add_favorite_workout_status_false_is_response_error() -> None:
+def test_add_favorite_workout_status_false_is_write_outcome_unknown() -> None:
     server = _Favorites()
     server.write_body = {"status": False, "code": 200, "data": {}}
     client, http_client, _store = _client(server.handler)
     with pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout") as caught:
         client.add_favorite_workout(_catalog())
-    assert isinstance(caught.value.__cause__, ResponseError)
+    assert isinstance(caught.value.__cause__, RequestRefusedError)
     client.close()
     http_client.close()
 

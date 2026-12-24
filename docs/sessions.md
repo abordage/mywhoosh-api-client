@@ -100,7 +100,7 @@ Without `username` and `password`, a missing or rejected token raises `Authentic
 
 With both values, the client logs in when a method needs a session and the token is missing, when a method needs `whoosh_id` and that field is missing, or when the server rejects the token. Profile methods also treat HTTP 426 as a rejected token. Method arguments are checked first. `iter_activities` logs in when the first record is read.
 
-One method call logs in at most once. A failed automatic login with `AuthenticationError` or `DeviceTrustError` is remembered: the next call that needs a login raises the same error without a request. `SessionBusyError`, HTTP 429, `APIError`, `TransportError` and `ResponseError` are not remembered.
+One method call logs in at most once. A failed automatic login with `AuthenticationError` or `DeviceTrustError` is remembered: the next call that needs a login raises the same error without a request. `SessionBusyError`, HTTP 429, `APIError`, `TransportError`, `RequestRefusedError` and `ResponseError` are not remembered.
 
 `login()` always sends a request. A successful login clears a remembered error. If the client was created with credentials, that login replaces them. If it was created without credentials, `login()` does not keep the password. A failed `login()` leaves the client state unchanged.
 

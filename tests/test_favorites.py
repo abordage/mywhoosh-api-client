@@ -11,6 +11,7 @@ from mywhoosh_api_client import (
     AuthenticationError,
     Client,
     FavoriteWorkout,
+    RequestRefusedError,
     ResponseError,
     Session,
     TransportError,
@@ -164,7 +165,6 @@ def test_favorite_logs_and_errors_omit_private_fields(
 @pytest.mark.parametrize(
     "payload",
     [
-        {"status": False, "data": {"listOfFavouriteWorkouts": []}},
         {"status": True, "data": {}},
         {"status": True, "data": {"listOfFavouriteWorkouts": ["nope"]}},
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId=None)]}},
@@ -173,7 +173,6 @@ def test_favorite_logs_and_errors_omit_private_fields(
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId=True)]}},
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId=1.5)]}},
         {"status": True, "data": {"listOfFavouriteWorkouts": [_item(workoutId="  ")]}},
-        {"status": True, "code": 500, "data": {"listOfFavouriteWorkouts": []}},
     ],
 )
 def test_invalid_favorite_payload_raises_response_error(payload: dict[str, object]) -> None:
@@ -237,7 +236,21 @@ def test_body_code_401_with_reauth_logs_in_once_more() -> None:
     http_client.close()
 
 
-def test_body_code_500_raises_response_error() -> None:
+def test_status_false_raises_request_refused_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"status": False, "data": {"listOfFavouriteWorkouts": []}},
+        )
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(RequestRefusedError, match="favorite response failed"):
+        client.list_favorite_workouts()
+    client.close()
+    http_client.close()
+
+
+def test_body_code_500_raises_request_refused_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -245,7 +258,7 @@ def test_body_code_500_raises_response_error() -> None:
         )
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="favorite response failed with code 500"):
+    with pytest.raises(RequestRefusedError, match="favorite response failed with code 500"):
         client.list_favorite_workouts()
     client.close()
     http_client.close()
