@@ -147,6 +147,20 @@ def test_repr_shows_only_step_count() -> None:
     assert DESCRIPTION not in text
 
 
+def test_metrics_follow_copied_steps() -> None:
+    original = ZwoWorkout(
+        title=TITLE,
+        steps=(WorkoutStep.steady(timedelta(seconds=60), power=0.8),),
+    )
+    copied = original.model_copy(
+        update={"steps": (WorkoutStep.steady(timedelta(seconds=120), power=0.8),)}
+    )
+    assert original.duration == timedelta(seconds=60)
+    assert copied.duration == timedelta(seconds=120)
+    assert copied.tss != original.tss
+    assert copied.intensity_factor == original.intensity_factor
+
+
 def test_format_zwo_roundtrip_keeps_contract_fields() -> None:
     original = ZwoWorkout(
         title=TITLE,

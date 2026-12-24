@@ -502,15 +502,41 @@ class CustomWorkout(_Model):
 class ZwoWorkout(_Model):
     """One workout read from a ZWO file.
 
-    Only the number of steps is shown in ``repr``.
+    ``duration``, ``tss`` and ``intensity_factor`` are computed from ``steps``
+    with the same calculation as ``create_custom_workout``. Only the number of
+    steps is shown in ``repr``.
     """
 
     title: str = Field(min_length=1, repr=False)
     description: str | None = Field(default=None, repr=False)
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
+    @property
+    def duration(self) -> timedelta:
+        """Return the total step duration."""
+        total, _intensity, _tss = _zwo_metrics(self.steps)
+        return timedelta(seconds=total)
+
+    @property
+    def tss(self) -> float:
+        """Return the training stress score computed from ``steps``."""
+        _total, _intensity, tss = _zwo_metrics(self.steps)
+        return float(tss)
+
+    @property
+    def intensity_factor(self) -> float:
+        """Return the intensity factor computed from ``steps``."""
+        _total, intensity, _tss = _zwo_metrics(self.steps)
+        return intensity
+
     def __repr__(self) -> str:
         return f"ZwoWorkout(steps={len(self.steps)})"
+
+
+def _zwo_metrics(steps: tuple[WorkoutStep, ...]) -> tuple[int, float, int]:
+    from mywhoosh_api_client._workout_metrics import workout_metrics
+
+    return workout_metrics(steps)
 
 
 class CalendarEntry(_Model):

@@ -22,6 +22,7 @@ from mywhoosh_api_client._errors import (
 )
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
 from mywhoosh_api_client._payload import checked_write_envelope, int_code, write_json_object
+from mywhoosh_api_client._workout_metrics import workout_metrics
 
 CUSTOM_WRITE_PATH = "/api/v2/client/custom-workout-upload"
 CUSTOM_DELETE_PREFIX = "/api/v2/client/custom-workout-upload/0"
@@ -47,7 +48,7 @@ def require_custom_steps(steps: object) -> tuple[WorkoutStep, ...]:
             raise ValueError(f"step {index} must be a workout step")
         _require_step(step, index)
         checked.append(step)
-    _metrics(checked)
+    workout_metrics(checked)
     return tuple(checked)
 
 
@@ -99,7 +100,7 @@ def build_custom_workout(
 ) -> dict[str, object]:
     """Return one custom workout object ready to send."""
     encoded = [_encode_step(step, index) for index, step in enumerate(steps, start=1)]
-    total, intensity, tss = _metrics(steps)
+    total, intensity, tss = workout_metrics(steps)
     return {
         "Id": workout_id,
         "Name": title,
@@ -162,7 +163,7 @@ def apply_custom_update(
         _set_field(updated, "Description", description)
     if steps is not None:
         encoded = [_encode_step(step, index) for index, step in enumerate(steps, start=1)]
-        total, intensity, tss = _metrics(steps)
+        total, intensity, tss = workout_metrics(steps)
         _set_field(updated, "WorkoutStepsArray", encoded)
         _set_field(updated, "WorkoutSteps", {str(step["Id"]): dict(step) for step in encoded})
         if _has_field(updated, "WorkoutStepsTMap"):
@@ -304,47 +305,6 @@ def _encode_step(step: WorkoutStep, step_id: int) -> dict[str, object]:
         "ShowAveragePower": show_average,
         "FlatRoad": 0,
     }
-
-
-def _metrics(steps: Sequence[WorkoutStep]) -> tuple[int, float, int]:
-    total = 0
-    fourth_sum = 0.0
-    powered = False
-    try:
-        for step in steps:
-            seconds = int(step.duration.total_seconds())
-            total += seconds
-            fourth_sum += _step_fourth_sum(step, seconds)
-            if step.step_type is not WorkoutStepType.FREE_RIDE:
-                powered = True
-    except OverflowError:
-        raise ValueError("steps power is too large") from None
-    if total <= 0 or not powered:
-        return total, 0.0, 0
-    mean_fourth = fourth_sum / total
-    intensity = mean_fourth**0.25
-    stress = total * intensity * intensity / 36
-    if not math.isfinite(intensity) or not math.isfinite(stress):
-        raise ValueError("steps intensity_factor or tss is not a finite number")
-    return total, intensity, math.ceil(stress)
-
-
-def _step_fourth_sum(step: WorkoutStep, seconds: int) -> float:
-    if step.step_type is WorkoutStepType.FREE_RIDE:
-        return 0.0
-    if step.step_type is WorkoutStepType.STEADY:
-        return float(step.power_start or 0) ** 4 * seconds
-    start = float(step.power_start or 0)
-    end = float(step.power_end or 0)
-    if start == end:
-        return start**4 * seconds
-    if seconds == 1:
-        return start**4
-    total = 0.0
-    for index in range(seconds):
-        power = start + (end - start) * index / (seconds - 1)
-        total += power**4
-    return total
 
 
 def _require_utf8(name: str, value: str) -> None:
