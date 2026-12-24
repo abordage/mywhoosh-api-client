@@ -168,7 +168,7 @@ def require_tss(value: object) -> float:
 def calendar_entry_path(entry_id: object) -> str:
     """Return the delete path for one calendar entry id."""
     if not isinstance(entry_id, str) or not _entry_id_allowed(entry_id):
-        raise ValueError("entry_id is not a safe calendar identifier")
+        raise ValueError("entry id is not a safe calendar identifier")
     return f"{CALENDAR_DELETE_PATH}{quote(entry_id, safe='')}"
 
 

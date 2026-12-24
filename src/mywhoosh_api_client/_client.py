@@ -1811,7 +1811,7 @@ def _require_workout_id(value: object) -> None:
         or (len(value) > 1 and value.startswith("0"))
     ):
         raise ValueError(
-            "workout_id must be a decimal number without leading zeros and at most 19 digits"
+            "workout id must be a decimal number without leading zeros and at most 19 digits"
         )
 
 

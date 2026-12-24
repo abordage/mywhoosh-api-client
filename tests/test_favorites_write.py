@@ -328,7 +328,7 @@ def test_add_favorite_workout_rejects_invalid_arguments(workout: object) -> None
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match=r"Workout|workout_id|title"):
+    with pytest.raises(ValueError, match=r"Workout|workout id|title"):
         client.add_favorite_workout(workout)  # type: ignore[arg-type]
     client.close()
     http_client.close()
@@ -339,11 +339,12 @@ def test_remove_favorite_workout_rejects_invalid_id() -> None:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match="decimal number"):
+    message = "workout id must be a decimal number without leading zeros and at most 19 digits"
+    with pytest.raises(ValueError, match=message):
         client.remove_favorite_workout("nope")
-    with pytest.raises(ValueError, match="decimal number"):
+    with pytest.raises(ValueError, match=message):
         client.remove_favorite_workout("042")
-    with pytest.raises(ValueError, match="decimal number"):
+    with pytest.raises(ValueError, match=message):
         client.remove_favorite_workout("1" * 5000)
     client.close()
     http_client.close()

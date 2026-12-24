@@ -840,8 +840,16 @@ def test_invalid_workout_id_raises_before_request() -> None:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match="workout_id"):
+    with pytest.raises(
+        ValueError,
+        match="workout id must be a decimal number without leading zeros and at most 19 digits",
+    ):
         client.delete_custom_workout("042")
+    with pytest.raises(
+        ValueError,
+        match="workout id must be a decimal number without leading zeros and at most 19 digits",
+    ):
+        client.update_custom_workout("042", title=NEW_TITLE)
     client.close()
     http_client.close()
 

@@ -359,7 +359,7 @@ def test_delete_calendar_entry_rejects_unsafe_id(entry_id: str) -> None:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match="entry_id"):
+    with pytest.raises(ValueError, match="entry id is not a safe calendar identifier"):
         client.delete_calendar_entry(entry_id)
     client.close()
     http_client.close()
