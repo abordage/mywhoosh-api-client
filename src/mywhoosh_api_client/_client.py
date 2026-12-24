@@ -302,8 +302,8 @@ class Client:
         """Return one page of activities, newest first.
 
         ``limit`` is a hint: the server may return a different number of
-        activities. A page after the last page raises ``ResponseError``. Use
-        ``iter_activities`` to read the full list. ``distance_km`` is
+        activities. A page after the last page raises ``RequestRefusedError``.
+        Use ``iter_activities`` to read the full list. ``distance_km`` is
         kilometres. ``duration`` is the server value and may differ from the
         duration shown in the official app. An invalid optional field becomes
         ``None``; a missing or invalid ``id`` still raises ``ResponseError``.
@@ -324,6 +324,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the activities request.
             ResponseError: The activities body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -359,6 +360,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the calendar request.
             ResponseError: The calendar body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -387,6 +389,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the favorite request.
             ResponseError: The favorite body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -438,8 +441,9 @@ class Client:
                 was not sent, or the client is closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: A favorite read body could not be parsed, or the
-                write was refused with body code 400-499.
+            RequestRefusedError: The server refused a favorite read or the
+                write with body code 400-499.
+            ResponseError: A favorite read body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         if not isinstance(workout, Workout):
@@ -495,8 +499,9 @@ class Client:
                 was not sent, or the client is closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: A favorite read body could not be parsed, or the
-                write was refused with body code 400-499.
+            RequestRefusedError: The server refused a favorite read or the
+                write with body code 400-499.
+            ResponseError: A favorite read body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -526,6 +531,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the route catalog request.
             ResponseError: The route catalog could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -554,6 +560,8 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the achievement catalog
+                or progress request.
             ResponseError: The achievement catalog or progress body could not
                 be parsed.
             SessionStoreError: The session could not be read or written.
@@ -579,6 +587,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the catalog request.
             ResponseError: The catalog address or the ZIP archive could not
                 be parsed.
             SessionStoreError: The session could not be read or written.
@@ -628,8 +637,9 @@ class Client:
                 was not sent, or the client is closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: A custom workout read body could not be parsed,
-                or the write was refused with body code 400-499.
+            RequestRefusedError: The server refused a custom workout read or
+                the write with body code 400-499.
+            ResponseError: A custom workout read body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         require_custom_title(title)
@@ -710,8 +720,9 @@ class Client:
                 was not sent, or the client is closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: A custom workout read body could not be parsed,
-                or the write was refused with body code 400-499.
+            RequestRefusedError: The server refused a custom workout read or
+                the write with body code 400-499.
+            ResponseError: A custom workout read body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -746,8 +757,8 @@ class Client:
         The method does not read the list before the write. A missing workout
         is not an error: the server accepts that delete. If the workout is
         used in a plan, the server can refuse the delete with HTTP 200 and
-        ``error`` true. That refusal raises ``ResponseError`` and does not
-        read the list.
+        ``error`` true. That refusal raises ``RequestRefusedError`` and does
+        not read the list.
 
         After an accepted delete the method reads the list. If the workout is
         gone, the call succeeds. If it is still present, the method waits
@@ -779,8 +790,8 @@ class Client:
                 closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: The write was refused with body code 400-499, or
-                the delete was refused because the workout is used in a plan.
+            RequestRefusedError: The write was refused with body code 400-499,
+                or the delete was refused because the workout is used in a plan.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -811,6 +822,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the credits request.
             ResponseError: The credits body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -834,6 +846,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the custom workout request.
             ResponseError: The custom workout body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -879,7 +892,7 @@ class Client:
                 closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: The write was refused with body code 400-499.
+            RequestRefusedError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         start_epoch = _calendar_epoch("start", start)
@@ -919,7 +932,7 @@ class Client:
                 closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: The write was refused with body code 400-499.
+            RequestRefusedError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         path = calendar_entry_path(entry_id)
@@ -953,6 +966,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the file address request.
             ResponseError: The file address or the FIT body could not be used.
             SessionStoreError: The session could not be read or written.
         """
@@ -986,6 +1000,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused the summary request.
             ResponseError: The summary body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
@@ -1085,7 +1100,8 @@ class Client:
         Pages are requested as you read. An activity that appears twice is
         returned once. Incomplete paging data raises ``ResponseError``. If an
         activity is deleted while reading, a record can be skipped or the next
-        request can raise ``ResponseError``. Start the read again in that case.
+        request can raise ``RequestRefusedError`` or ``ResponseError``. Start
+        the read again in that case.
 
         Args:
             since: Inclusive lower bound. ``None`` reads every activity.
@@ -1102,6 +1118,7 @@ class Client:
             APIError: The server returned another unsuccessful HTTP status.
             TransportError: The request timed out, the connection dropped, or
                 the client is closed.
+            RequestRefusedError: The server refused an activities page.
             ResponseError: A page could not be parsed, or paging data is incomplete.
             SessionStoreError: The session could not be read or written.
         """

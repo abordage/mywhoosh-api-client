@@ -13,6 +13,7 @@ from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
     Client,
+    RequestRefusedError,
     ResponseError,
     Session,
     SessionBusyError,
@@ -270,13 +271,14 @@ def test_optional_fields_may_be_absent() -> None:
     http_client.close()
 
 
-def test_error_flag_raises_response_error_without_server_message() -> None:
+def test_error_flag_raises_request_refused_error_without_server_message() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_page(error=True, code=500))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="code 500") as caught:
+    with pytest.raises(RequestRefusedError, match="code 500") as caught:
         client.list_activities()
+    assert caught.value.code == 500
     text = "".join(traceback.format_exception(caught.type, caught.value, caught.tb))
     assert "secret-status-message" not in text
     assert TITLE not in text
@@ -698,8 +700,6 @@ def test_closed_client_rejects_list_and_token_check() -> None:
     "payload",
     [
         ["nope"],
-        {"error": False, "code": 500, "data": {"results": []}},
-        {"error": True, "data": {"results": []}},
         {"error": False, "code": 200, "data": []},
         {"error": False, "code": 200, "data": {"results": ["nope"]}},
         {"error": False, "code": 200, "data": {"results": [], "currentPage": True}},
@@ -711,6 +711,24 @@ def test_malformed_activities_payload_raises_response_error(payload: object) -> 
 
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError):
+        client.list_activities()
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"error": False, "code": 500, "data": {"results": []}},
+        {"error": True, "data": {"results": []}},
+    ],
+)
+def test_refused_activities_payload_raises_request_refused_error(payload: object) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(RequestRefusedError):
         client.list_activities()
     client.close()
     http_client.close()
