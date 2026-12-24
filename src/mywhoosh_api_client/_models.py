@@ -90,9 +90,6 @@ class LoginResult(_Model):
 
     whoosh_id: str | None = Field(default=None, repr=False)
 
-    def __repr__(self) -> str:
-        return "LoginResult()"
-
 
 class _LoginResponse(_Model):
     """Parsed login body. Token fields and ``whoosh_id`` are omitted from the representation."""
@@ -208,20 +205,20 @@ class ActivityPage(_Model):
 class ActivitySummary(_Model):
     """Server summary of one activity.
 
-    All fields are omitted from ``repr``. ``normalized_power_watts`` is watts.
-    ``work_kj`` is kilojoules. ``tss`` is the server training load.
-    ``intensity_factor`` is a fraction. ``average_watts_per_kg`` is watts per
-    kilogram. Zero is kept. A missing field is ``None``.
+    All fields are omitted from ``repr``. ``activity_file_id`` is the file
+    identifier used to request the summary. The server does not send it; the
+    client sets it. ``normalized_power_watts`` is watts. ``work_kj`` is
+    kilojoules. ``tss`` is the server training load. ``intensity_factor`` is a
+    fraction. ``average_watts_per_kg`` is watts per kilogram. Zero is kept. A
+    missing field is ``None``.
     """
 
+    activity_file_id: str = Field(min_length=1, repr=False)
     normalized_power_watts: float | None = Field(default=None, repr=False)
     work_kj: float | None = Field(default=None, repr=False)
     tss: float | None = Field(default=None, repr=False)
     intensity_factor: float | None = Field(default=None, repr=False)
     average_watts_per_kg: float | None = Field(default=None, repr=False)
-
-    def __repr__(self) -> str:
-        return "ActivitySummary()"
 
 
 class Gender(StrEnum):
@@ -582,9 +579,6 @@ class BestPower(_Model):
     minutes_30: float | None = Field(default=None, repr=False)
     minutes_60: float | None = Field(default=None, repr=False)
 
-    def __repr__(self) -> str:
-        return "BestPower()"
-
 
 class PowerPassport(_Model):
     """All-time power passport. Values are watts.
@@ -598,9 +592,6 @@ class PowerPassport(_Model):
     seconds_30: float | None = Field(default=None, repr=False)
     minutes_3: float | None = Field(default=None, repr=False)
     minutes_12: float | None = Field(default=None, repr=False)
-
-    def __repr__(self) -> str:
-        return "PowerPassport()"
 
 
 class ProfileTotals(_Model):
@@ -616,9 +607,6 @@ class ProfileTotals(_Model):
     ride_time: timedelta | None = Field(default=None, repr=False)
     elevation_m: float | None = Field(default=None, repr=False)
     calories_kcal: float | None = Field(default=None, repr=False)
-
-    def __repr__(self) -> str:
-        return "ProfileTotals()"
 
 
 class Profile(_Model):
@@ -651,6 +639,3 @@ class Profile(_Model):
     best_power: BestPower = Field(repr=False)
     power_passport: PowerPassport = Field(repr=False)
     totals: ProfileTotals = Field(repr=False)
-
-    def __repr__(self) -> str:
-        return "Profile()"

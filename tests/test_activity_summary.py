@@ -108,6 +108,7 @@ def test_get_activity_summary_reads_all_fields() -> None:
     client, http_client, _store = _client(_ok_handler(seen))
     summary = client.get_activity_summary(_activity())
     assert summary == ActivitySummary(
+        activity_file_id=FILE_ID,
         normalized_power_watts=210.0,
         work_kj=640.0,
         tss=78.4,
@@ -128,8 +129,10 @@ def test_get_activity_summary_accepts_activity_file_id() -> None:
     seen: dict[str, object] = {}
     client, http_client, _store = _client(_ok_handler(seen))
     summary = client.get_activity_summary(FILE_ID)
+    assert summary.activity_file_id == FILE_ID
     assert summary.normalized_power_watts == 210.0
     assert seen["body"] == {"fileId": FILE_ID}
+    assert FILE_ID not in repr(summary)
     client.close()
     http_client.close()
 

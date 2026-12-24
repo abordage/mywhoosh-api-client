@@ -96,7 +96,7 @@ A program with a database can store `Activity.id` and pass `since` with a margin
 
 ## Summary
 
-`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`. This is a separate request for each activity.
+`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`. This is a separate request for each activity. The returned summary includes `activity_file_id`. The server does not send that field; the client sets it.
 
 ```python
 activity = client.list_activities().activities[0]
@@ -112,6 +112,7 @@ summary = client.get_activity_summary("saved-activity-file-id")
 
 | Field | Unit |
 | --- | --- |
+| `ActivitySummary.activity_file_id` | identifier |
 | `ActivitySummary.normalized_power_watts` | W |
 | `ActivitySummary.work_kj` | kJ |
 | `ActivitySummary.tss` | score |
