@@ -125,7 +125,7 @@ A missing or empty description is `None`. A missing `tss` or intensity factor is
 
 `create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
 
-`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `ResponseError`.
+`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. If the workout is not in the current list, `update_custom_workout` raises `WorkoutNotFoundError` and does not send the write. `delete_custom_workout` does not read the list. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `ResponseError`.
 
 `None` leaves a field unchanged. `description=""` clears the description. New steps replace the old steps as a whole. Settings of the old steps that the library does not expose are reset.
 

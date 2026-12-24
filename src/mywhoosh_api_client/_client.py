@@ -670,9 +670,8 @@ class Client:
         ``steps``, the steps, intensity factor, TSS, duration and step count
         stay unchanged. New steps replace the old steps as a whole.
 
-        Right after ``create_custom_workout`` the workout may still be
-        missing, and this method then raises ``WorkoutNotFoundError``
-        without sending a write.
+        If the workout is not in the current list, this method raises
+        ``WorkoutNotFoundError`` and does not send a write.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
