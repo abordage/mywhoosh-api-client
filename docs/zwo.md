@@ -1,0 +1,75 @@
+# ZWO files
+
+`parse_zwo` reads a ZWO file. `format_zwo` writes one. The functions do not use the network and do not open files. Read and write the bytes in the caller:
+
+```python
+from pathlib import Path
+
+from mywhoosh_api_client import parse_zwo
+
+parsed = parse_zwo(Path("workout.zwo").read_bytes())
+```
+
+```python
+from pathlib import Path
+
+from mywhoosh_api_client import format_zwo
+
+Path("workout.zwo").write_bytes(format_zwo(parsed))
+```
+
+`parse_zwo` returns a `ZwoWorkout`. The result passes the same checks as `create_custom_workout`. Check free slots before creating a custom workout from a file:
+
+```python
+from pathlib import Path
+
+from mywhoosh_api_client import parse_zwo
+
+parsed = parse_zwo(Path("workout.zwo").read_bytes())
+if client.get_free_workout_slots() > 0:
+    created = client.create_custom_workout(
+        title=parsed.title,
+        description=parsed.description,
+        steps=parsed.steps,
+    )
+```
+
+`format_zwo` accepts a catalog `Workout`, a `CustomWorkout` or a `ZwoWorkout`.
+
+| Field | Meaning |
+| --- | --- |
+| `ZwoWorkout.title` | text |
+| `ZwoWorkout.description` | text, or `None` |
+| `ZwoWorkout.steps` | workout steps |
+
+`repr` shows only the number of steps. Title, description and message texts are omitted.
+
+## Supported elements
+
+Element and attribute names ignore case. `sportType` and `durationType` ignore case and surrounding spaces. An empty value is treated as missing.
+
+| In the file | Result |
+| --- | --- |
+| `SteadyState` with `Power` | `STEADY` |
+| `SteadyState` with equal `PowerLow` and `PowerHigh` | `STEADY` |
+| `Warmup`, `Ramp`, `Cooldown` | `PowerLow` is the start, `PowerHigh` is the end. Rising power is `WARM_UP`, falling power is `COOL_DOWN`, equal power is `STEADY` |
+| `IntervalsT` | `Repeat` pairs of `STEADY` steps |
+| `FreeRide` | `FREE_RIDE` |
+
+Duration is rounded to a whole second. Power is rounded to 4 decimal places. Cadence `0` or a missing cadence is `None`. A missing or empty description is `None`. `textevent` uses `timeoffset` in seconds from the start of the element. In `IntervalsT` the offset is from the start of the whole block and is moved to the matching repeated step.
+
+`format_zwo` writes `SteadyState` and `FreeRide`. It does not fold repeated steps into `IntervalsT`. The first step with rising power is `Warmup`, the last step with falling power is `Cooldown`, and any other ramp is `Ramp`. Equal power is `SteadyState`. `PowerLow` is always the start.
+
+`parse_zwo(format_zwo(workout))` keeps the title, description, step count, durations, powers to 4 decimal places, cadence and messages. A ramp type can change when it did not match the power direction. An empty description and `None` are the same.
+
+## Errors
+
+`parse_zwo` and `format_zwo` raise `ValueError`. The message names the element number inside `<workout>` when the error belongs to one element. Title, description and message texts are not included.
+
+Reading rejects a document type declaration, a namespace, broken XML, `MaxEffort`, `RestDay`, `SolidState`, any other unknown element inside `<workout>`, `SteadyState` with different `PowerLow` and `PowerHigh` and no `Power`, `IntervalsT` without `OnPower` or `OffPower`, a `textevent` directly inside `<workout>`, a missing `timeoffset`, an offset outside the element, a `Repeat` that is not an integer greater than zero, and more than 1000 steps after repeats are expanded.
+
+Writing rejects `UNKNOWN`, an empty step list, a duration that is not whole seconds greater than zero, a message outside the step, a character that XML 1.0 does not allow, and more than 1000 steps.
+
+## Not transferred
+
+`TextNotification`, `gameplayevent`, `pace`, `FlatRoad`, `CadenceLow`, `CadenceHigh`, other unknown attributes and other top-level fields are skipped. A cadence range cannot be stored on `WorkoutStep`.

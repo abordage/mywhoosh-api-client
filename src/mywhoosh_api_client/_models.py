@@ -463,6 +463,22 @@ class CustomWorkout(BaseModel):
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
 
+class ZwoWorkout(BaseModel):
+    """One workout read from a ZWO file.
+
+    Only the number of steps is shown in ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    title: str = Field(min_length=1, repr=False)
+    description: str | None = Field(default=None, repr=False)
+    steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
+
+    def __repr__(self) -> str:
+        return f"ZwoWorkout(steps={len(self.steps)})"
+
+
 class CalendarEntry(BaseModel):
     """One calendar entry. Times are UTC.
 
