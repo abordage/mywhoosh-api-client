@@ -21,6 +21,9 @@ from mywhoosh_api_client import (
     WorkoutStep,
     WorkoutStepType,
     WriteOutcomeUnknownError,
+    ZwoWorkout,
+    format_zwo,
+    parse_zwo,
 )
 from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_records
 from mywhoosh_api_client._custom_write import (
@@ -201,6 +204,23 @@ def test_create_custom_workout_sends_exact_body(monkeypatch: pytest.MonkeyPatch)
     assert created.title == TITLE
     assert created.steps == _steps()
     assert created.duration == timedelta(seconds=660)
+    client.close()
+    http_client.close()
+
+
+def test_zwo_metrics_match_created_custom_workout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._client.time.time", lambda: 1_700_000_000)
+    parsed = parse_zwo(format_zwo(ZwoWorkout(title=TITLE, description=DESCRIPTION, steps=_steps())))
+    server = _Server(records=[])
+    client, http_client, _store = _client(server.handler)
+    created = client.create_custom_workout(
+        title=parsed.title,
+        description=parsed.description,
+        steps=parsed.steps,
+    )
+    assert parsed.duration == created.duration
+    assert parsed.tss == created.tss
+    assert parsed.intensity_factor == created.intensity_factor
     client.close()
     http_client.close()
 

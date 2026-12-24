@@ -36,8 +36,11 @@ Path("workout.zwo").write_bytes(format_zwo(workout))
 | `ZwoWorkout.title` | text |
 | `ZwoWorkout.description` | text, or `None` |
 | `ZwoWorkout.steps` | workout steps |
+| `ZwoWorkout.duration` | `timedelta`, computed from `steps` |
+| `ZwoWorkout.tss` | training stress score, computed from `steps` |
+| `ZwoWorkout.intensity_factor` | intensity factor, computed from `steps` |
 
-`repr` shows only the number of steps. Title, description and message texts are omitted.
+`duration` is the sum of the current step durations. `tss` and `intensity_factor` use the same calculation as `create_custom_workout`. These three values are computed from the current `steps`, so `model_copy(update={"steps": ...})` does not leave the old values. They do not appear in `model_dump()`. `tss` and `intensity_factor` raise `ValueError` if the step power is too large. `repr` shows only the number of steps. Title, description and message texts are omitted.
 
 ## Supported elements
 
