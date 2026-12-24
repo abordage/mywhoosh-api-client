@@ -77,7 +77,7 @@ for entry in client.list_calendar(start, end):
     break
 ```
 
-Write retries and an unknown outcome are described in [Errors and retries](errors.md). Read the calendar before calling `schedule_workout` again.
+Write retries and an unknown outcome are described in [Errors and retries](errors.md). After `WriteOutcomeUnknownError`, read the calendar before calling `schedule_workout` again.
 
 ```python
 from datetime import UTC, datetime

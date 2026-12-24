@@ -48,7 +48,7 @@ with Client(
 
 A complete login recipe is in [Sessions and devices](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/sessions.md).
 
-Create a workout and place it on a day:
+Create a workout and place it on a day, inside the same `with` block:
 
 ```python
 from datetime import UTC, datetime, timedelta

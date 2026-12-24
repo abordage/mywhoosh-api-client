@@ -49,4 +49,4 @@ Weight and height verified by MyWhoosh for racing are not affected.
 
 If the requested fields already match, no write is sent.
 
-Write retries and an unknown outcome are described in [Errors and retries](errors.md). Call `update_profile` again with the same arguments.
+Write retries and an unknown outcome are described in [Errors and retries](errors.md). After `WriteOutcomeUnknownError`, call `update_profile` again with the same arguments.

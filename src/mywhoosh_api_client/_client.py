@@ -441,8 +441,7 @@ class Client:
         returns the list from the first read. Items already on the server go
         back unchanged.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout to add.
@@ -498,8 +497,7 @@ class Client:
         returns the list from the first read. Remaining items go back
         unchanged. Removing the only favorite writes an empty list.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout, favorite workout or workout identifier.
@@ -545,8 +543,8 @@ class Client:
 
         Results keep the server order. A world without routes adds nothing.
         Each route includes its climbs and sprints when the catalog lists them.
-        The download is about 160 KB. Cache behaviour is described in the
-        cache documentation.
+        The download is about 160 KB. Cache behaviour is described in
+        `docs/cache.md`.
 
         Returns:
             Catalog routes.
@@ -590,7 +588,7 @@ class Client:
         ``progress`` and ``goal``. ``progress`` is ``None`` when the server
         sent no progress record. The catalog download is about 146 KB.
         Progress is requested on every call. Cache behaviour is described in
-        the cache documentation.
+        `docs/cache.md`.
 
         Returns:
             Achievements with progress.
@@ -616,8 +614,8 @@ class Client:
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
 
-        The download is about 1.5 MB. Cache behaviour is described in the
-        cache documentation.
+        The download is about 1.5 MB. Cache behaviour is described in
+        `docs/cache.md`.
 
         Returns:
             Catalog workouts.
@@ -665,7 +663,7 @@ class Client:
 
         The write is not confirmed by a later read. A blind retry of
         ``create_custom_workout`` creates a second workout. Write retries
-        and an unknown outcome are described in the errors documentation.
+        and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             title: Workout title.
@@ -739,8 +737,7 @@ class Client:
         If the workout is not in the current list, this method raises
         ``WorkoutNotFoundError`` and does not send a write.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Custom workout or custom workout identifier.
@@ -814,8 +811,7 @@ class Client:
         raises ``WriteOutcomeUnknownError``. The library does not send the
         delete again. The caller can call this method again with the same id.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Custom workout or custom workout identifier.
@@ -913,8 +909,7 @@ class Client:
         rounded up. Duration must be greater than zero. The app plans workouts
         by day. ``start`` selects the day, and its time is stored as sent.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout, custom workout or calendar workout entry.
@@ -952,8 +947,7 @@ class Client:
         with the same id. HTTP 404 that does not report a missing entry
         raises ``APIError``.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             entry: Calendar entry or calendar entry identifier.
@@ -989,8 +983,8 @@ class Client:
         ``activity_file_id``. The session must contain ``whoosh_id``. The file
         host does not receive the access token. Only the FIT header size and
         the declared length are checked. The CRC is not checked. The returned
-        bytes are the original file. Cache behaviour is described in the
-        cache documentation.
+        bytes are the original file. Cache behaviour is described in
+        `docs/cache.md`.
 
         Args:
             activity: Activity or ``activity_file_id`` of the FIT file.
@@ -1031,8 +1025,7 @@ class Client:
         ``activity_file_id``. The session does not need ``whoosh_id``. This is
         a separate request for each activity. ``intensity_factor`` and ``tss``
         are the values reported by the server. The returned summary includes
-        ``activity_file_id``. Cache behaviour is described in the cache
-        documentation.
+        ``activity_file_id``. Cache behaviour is described in `docs/cache.md`.
 
         Args:
             activity: Activity or ``activity_file_id`` of the summary.
@@ -1115,8 +1108,7 @@ class Client:
         changes made between the read and the write are lost. Weight and
         height verified by MyWhoosh for racing are not affected.
 
-        Write retries and an unknown outcome are described in the errors
-        documentation.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
