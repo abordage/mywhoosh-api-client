@@ -1,6 +1,6 @@
 # Routes
 
-`list_routes` returns the free-ride route catalog. Results keep the server order. A world without routes adds nothing. The library does not cache the catalog. The download is about 160 KB. Keep the result if you need it more than once.
+`list_routes` returns the free-ride route catalog. Results keep the server order. A world without routes adds nothing. The download is about 160 KB. With a cache, a catalog hit sends no request. See [Cache](cache.md).
 
 ```python
 routes = [

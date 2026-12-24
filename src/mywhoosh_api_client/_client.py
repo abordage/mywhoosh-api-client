@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
@@ -17,6 +18,7 @@ from mywhoosh_api_client._achievements import (
     CHALLENGES_PATH,
     PROGRESS_PATH,
     SPORT_TYPE,
+    parse_achievement_catalog,
     parse_achievements,
 )
 from mywhoosh_api_client._activities import (
@@ -26,6 +28,14 @@ from mywhoosh_api_client._activities import (
     parse_activities,
     parse_activity_summary,
     parse_download_url,
+)
+from mywhoosh_api_client._cache import (
+    ACHIEVEMENTS_CACHE_KEY,
+    ROUTES_CACHE_KEY,
+    WORKOUTS_CACHE_KEY,
+    Cache,
+    fit_cache_key,
+    summary_cache_key,
 )
 from mywhoosh_api_client._calendar import (
     CALENDAR_CREATE_PATH,
@@ -64,6 +74,7 @@ from mywhoosh_api_client._errors import (
     AuthenticationError,
     DeviceTrustError,
     MyWhooshError,
+    RequestRefusedError,
     ResponseError,
     SessionBusyError,
     TokenRejectedError,
@@ -84,6 +95,7 @@ from mywhoosh_api_client._favorites import (
     parse_favorite_write,
 )
 from mywhoosh_api_client._file import download_file, download_fit_file
+from mywhoosh_api_client._fit import check_fit
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import (
     Achievement,
@@ -128,6 +140,15 @@ FAVORITE_BASE_URL = "https://service20.mywhoosh.com"
 COACHING_BASE_URL = "https://coaching.mywhoosh.com"
 DEFAULT_PLATFORM = "Android"
 DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
+DEFAULT_CATALOG_MAX_AGE = timedelta(days=1)
+_LOGGER = logging.getLogger("mywhoosh_api_client")
+_SUMMARY_METRICS = (
+    "normalized_power_watts",
+    "work_kj",
+    "tss",
+    "intensity_factor",
+    "average_watts_per_kg",
+)
 _MISSING_WHOOSH_ID = (
     "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
@@ -169,10 +190,14 @@ class Client:
         password: Account password for automatic login. Kept in memory until
             ``logout()`` or ``close()``. The client does not read credentials
             from anywhere else.
+        cache: Optional cache for FIT files, activity summaries and catalogs.
+            ``None`` disables the cache.
+        catalog_max_age: How long catalog entries stay valid. Defaults to one
+            day. Used only when ``cache`` is set.
 
     Raises:
         ValueError: ``platform``, ``device_name``, ``user_agent_prefix``,
-            ``username`` or ``password`` is invalid.
+            ``username``, ``password`` or ``catalog_max_age`` is invalid.
     """
 
     def __init__(
@@ -186,6 +211,8 @@ class Client:
         user_agent_prefix: str | None = None,
         username: str | None = None,
         password: str | None = None,
+        cache: Cache | None = None,
+        catalog_max_age: timedelta = DEFAULT_CATALOG_MAX_AGE,
     ) -> None:
         _require_label("platform", platform)
         _require_label("device_name", device_name)
@@ -206,6 +233,8 @@ class Client:
         self._remembered_login: tuple[type[AuthenticationError], str] | None = None
         self._auto_login_budget = 0
         self._issued_custom_ids: set[int] = set()
+        self._cache = cache
+        self._catalog_max_age = _require_catalog_max_age(catalog_max_age)
 
     def __repr__(self) -> str:
         return "Client()"
@@ -529,8 +558,8 @@ class Client:
 
         Results keep the server order. A world without routes adds nothing.
         Each route includes its climbs and sprints when the catalog lists them.
-        The library does not cache the catalog. The download is about 160 KB.
-        Keep the result if you need it more than once.
+        The download is about 160 KB. With a cache, a catalog hit sends no
+        request and does not need a session.
 
         Returns:
             Catalog routes.
@@ -548,8 +577,23 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
+            self._require_ready()
+            cached = self._cached_parsed(
+                ROUTES_CACHE_KEY,
+                parse_routes,
+                max_age=self._catalog_max_age,
+            )
+            if cached is not None:
+                return cached
             self._prepare()
-            return self._with_reauth(self._read_routes)
+
+            def load_routes() -> tuple[bytes, tuple[Route, ...]]:
+                content = self._read_route_bytes()
+                return content, parse_routes(content)
+
+            content, routes = self._with_reauth(load_routes)
+            self._cache_save(ROUTES_CACHE_KEY, content)
+            return routes
 
     def list_achievements(self) -> tuple[Achievement, ...]:
         """Return achievements with the account progress.
@@ -557,9 +601,10 @@ class Client:
         Results keep the catalog order. The session must contain
         ``whoosh_id``. ``completed`` is the server flag, not a comparison of
         ``progress`` and ``goal``. ``progress`` is ``None`` when the server
-        sent no progress record. The library does not cache either response.
-        The catalog download is about 146 KB. Keep the result if you need it
-        more than once. The method sends two requests.
+        sent no progress record. The catalog download is about 146 KB. With a
+        cache, the catalog can be reused until ``catalog_max_age``. Progress
+        is requested on every call. The method sends two requests on a catalog
+        miss and one request on a catalog hit.
 
         Returns:
             Achievements with progress.
@@ -585,8 +630,8 @@ class Client:
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
 
-        The library does not cache the catalog. The download is about 1.5 MB.
-        Keep the result if you need it more than once.
+        The download is about 1.5 MB. With a cache, a catalog hit sends no
+        request and does not need a session.
 
         Returns:
             Catalog workouts.
@@ -605,8 +650,23 @@ class Client:
             SessionStoreError: The session could not be read or written.
         """
         with self._lock:
+            self._require_ready()
+            cached = self._cached_parsed(
+                WORKOUTS_CACHE_KEY,
+                parse_workout_catalog,
+                max_age=self._catalog_max_age,
+            )
+            if cached is not None:
+                return cached
             self._prepare()
-            return self._with_reauth(self._read_workouts)
+
+            def load_workouts() -> tuple[bytes, tuple[Workout, ...]]:
+                payload = self._read_workout_zip()
+                return payload, parse_workout_catalog(payload)
+
+            payload, workouts = self._with_reauth(load_workouts)
+            self._cache_save(WORKOUTS_CACHE_KEY, payload)
+            return workouts
 
     def create_custom_workout(
         self,
@@ -971,7 +1031,8 @@ class Client:
         ``activity_file_id``. The session must contain ``whoosh_id``. The file
         host does not receive the access token. Only the FIT header size and
         the declared length are checked. The CRC is not checked. The returned
-        bytes are the original file.
+        bytes are the original file. With a cache, a hit sends no request and
+        does not need a session.
 
         Args:
             activity: Activity or ``activity_file_id`` of the FIT file.
@@ -995,8 +1056,14 @@ class Client:
         """
         file_id = _activity_file_id(activity)
         with self._lock:
+            self._require_ready()
+            cached = self._cached_parsed(fit_cache_key(file_id), _parsed_fit, max_age=None)
+            if cached is not None:
+                return cached
             self._prepare(whoosh_id=True)
-            return self._with_reauth(lambda: self._read_fit(file_id))
+            payload = self._with_reauth(lambda: self._read_fit(file_id))
+            self._cache_save(fit_cache_key(file_id), payload)
+            return payload
 
     def get_activity_summary(self, activity: Activity | str) -> ActivitySummary:
         """Return the server summary of one activity.
@@ -1006,7 +1073,9 @@ class Client:
         ``activity_file_id``. The session does not need ``whoosh_id``. This is
         a separate request for each activity. ``intensity_factor`` and ``tss``
         are the values reported by the server. The returned summary includes
-        ``activity_file_id``.
+        ``activity_file_id``. With a cache, a hit sends no request and does
+        not need a session. A summary is stored only when all five metrics
+        are present.
 
         Args:
             activity: Activity or ``activity_file_id`` of the summary.
@@ -1030,8 +1099,20 @@ class Client:
         """
         file_id = _activity_file_id(activity)
         with self._lock:
+            self._require_ready()
+            cached = self._cached_summary(file_id)
+            if cached is not None:
+                return cached
             self._prepare()
-            return self._with_reauth(lambda: self._read_activity_summary(file_id))
+
+            def load_summary() -> tuple[bytes, ActivitySummary]:
+                content = self._read_activity_summary_bytes(file_id)
+                return content, parse_activity_summary(content, file_id)
+
+            content, summary = self._with_reauth(load_summary)
+            if _summary_complete(summary):
+                self._cache_save(summary_cache_key(file_id), content)
+            return summary
 
     def get_profile(self) -> Profile:
         """Return the account profile.
@@ -1407,14 +1488,14 @@ class Client:
             raise ResponseError("favorite update was not confirmed")
         return confirmed
 
-    def _read_routes(self) -> tuple[Route, ...]:
+    def _read_route_bytes(self) -> bytes:
         response = self._authorized_request(
             "GET",
             ROUTES_PATH,
             json=None,
             retry=RetryPolicy.READ,
         )
-        return parse_routes(response.content)
+        return response.content
 
     def _read_achievements(self) -> tuple[Achievement, ...]:
         catalog: bytes | None = None
@@ -1422,10 +1503,24 @@ class Client:
         def operation() -> tuple[Achievement, ...]:
             nonlocal catalog
             if catalog is None:
-                catalog = self._read_achievement_catalog()
+                catalog = self._read_cached_achievement_catalog()
             return parse_achievements(catalog, self._read_achievement_progress())
 
         return self._with_reauth(operation)
+
+    def _read_cached_achievement_catalog(self) -> bytes:
+        cached = self._cache_load(ACHIEVEMENTS_CACHE_KEY, max_age=self._catalog_max_age)
+        if cached is not None:
+            try:
+                parse_achievement_catalog(cached)
+            except (RequestRefusedError, ResponseError, TokenRejectedError):
+                cached = None
+            else:
+                return cached
+        catalog = self._read_achievement_catalog()
+        parse_achievement_catalog(catalog)
+        self._cache_save(ACHIEVEMENTS_CACHE_KEY, catalog)
+        return catalog
 
     def _read_achievement_catalog(self) -> bytes:
         response = self._authorized_request(
@@ -1447,7 +1542,7 @@ class Client:
         )
         return response.content
 
-    def _read_workouts(self) -> tuple[Workout, ...]:
+    def _read_workout_zip(self) -> bytes:
         response = self._authorized_request(
             "GET",
             LIBRARY_PATH,
@@ -1455,13 +1550,12 @@ class Client:
             retry=RetryPolicy.READ,
         )
         url = parse_library_zip_url(response.content)
-        payload = download_file(
+        return download_file(
             self._http,
             url,
             timeout=self._timeout,
             user_agent_prefix=self._user_agent_prefix,
         )
-        return parse_workout_catalog(payload)
 
     def _read_free_workout_slots(self) -> int:
         response = self._authorized_request(
@@ -1518,7 +1612,7 @@ class Client:
     def _custom_workout_listed(self, workout_id: str) -> bool:
         return find_custom_record(self._read_custom_records(), workout_id) is not None
 
-    def _read_activity_summary(self, file_id: str) -> ActivitySummary:
+    def _read_activity_summary_bytes(self, file_id: str) -> bytes:
         response = self._authorized_request(
             "POST",
             SUMMARY_PATH,
@@ -1526,7 +1620,47 @@ class Client:
             base_url=SERVICE_BASE_URL,
             retry=RetryPolicy.READ,
         )
-        return parse_activity_summary(response.content, file_id)
+        return response.content
+
+    def _cached_summary(self, file_id: str) -> ActivitySummary | None:
+        def parse(content: bytes) -> ActivitySummary:
+            return parse_activity_summary(content, file_id)
+
+        return self._cached_parsed(summary_cache_key(file_id), parse, max_age=None)
+
+    def _cached_parsed(
+        self,
+        key: str,
+        parser: Callable[[bytes], _T],
+        *,
+        max_age: timedelta | None,
+    ) -> _T | None:
+        content = self._cache_load(key, max_age=max_age)
+        if content is None:
+            return None
+        try:
+            return parser(content)
+        except (RequestRefusedError, ResponseError, TokenRejectedError):
+            return None
+
+    def _cache_load(self, key: str, *, max_age: timedelta | None) -> bytes | None:
+        cache = self._cache
+        if cache is None:
+            return None
+        try:
+            return cache.load(key, max_age=max_age)
+        except OSError:
+            _LOGGER.warning("cache read failed")
+            return None
+
+    def _cache_save(self, key: str, content: bytes) -> None:
+        cache = self._cache
+        if cache is None:
+            return
+        try:
+            cache.save(key, content)
+        except OSError:
+            _LOGGER.warning("cache write failed")
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -1751,6 +1885,23 @@ def _calendar_epoch(name: str, value: object) -> int:
 def _require_label(name: str, value: object) -> None:
     if not isinstance(value, str) or value == "" or value.strip() != value:
         raise ValueError(f"{name} must be a non-empty string without surrounding spaces")
+
+
+def _require_catalog_max_age(value: object) -> timedelta:
+    if not isinstance(value, timedelta):
+        raise ValueError("catalog_max_age must be a timedelta")
+    if value < timedelta(0):
+        raise ValueError("catalog_max_age must not be negative")
+    return value
+
+
+def _summary_complete(summary: ActivitySummary) -> bool:
+    return all(getattr(summary, name) is not None for name in _SUMMARY_METRICS)
+
+
+def _parsed_fit(content: bytes) -> bytes:
+    check_fit(content)
+    return content
 
 
 def _require_credentials(

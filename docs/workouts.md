@@ -32,7 +32,7 @@ If the workout is already a favorite, `add_favorite_workout` does not write. If 
 
 ## Catalog
 
-`list_workouts` returns the ready-made workouts. The library does not cache the catalog. The download is about 1.5 MB. Keep the result if you need it more than once.
+`list_workouts` returns the ready-made workouts. The download is about 1.5 MB. With a cache, a catalog hit sends no request. See [Cache](cache.md).
 
 ```python
 favorites = {item.id: item for item in client.list_favorite_workouts()}

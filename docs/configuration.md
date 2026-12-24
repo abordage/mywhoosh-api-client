@@ -12,6 +12,8 @@
 | `user_agent_prefix` | `str` or `None` | `None` | Optional `name/version` prefix, with an optional contact comment, prepended to the library User-Agent. |
 | `username` | `str` or `None` | `None` | Account email for automatic login. Pass both `username` and `password`, or neither. |
 | `password` | `str` or `None` | `None` | Account password for automatic login. Kept in memory until `logout()` or `close()`. |
+| `cache` | `Cache` or `None` | `None` | Optional cache for FIT files, activity summaries and catalogs. `None` disables the cache. |
+| `catalog_max_age` | `timedelta` | one day | How long catalog entries stay valid. Used only when `cache` is set. |
 
 `platform` and `device_name` must be non-empty and must not have surrounding spaces. An invalid `user_agent_prefix` raises `ValueError`. `username` and `password` must both be unset, or both be non-empty strings.
 

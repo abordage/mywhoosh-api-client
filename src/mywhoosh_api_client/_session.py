@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import json
-import os
-import stat
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from mywhoosh_api_client._errors import SessionStoreError
+from mywhoosh_api_client._private_fs import GROUP_OR_OTHER, POSIX, write_owner_only_file
 
-_OWNER_ONLY_FILE = 0o600
-_OWNER_ONLY_DIR = 0o700
-_GROUP_OR_OTHER = stat.S_IRWXG | stat.S_IRWXO
-_POSIX = os.name != "nt"
+if TYPE_CHECKING:
+    from pathlib import Path
+
 _FORMAT_VERSION = 1
 
 
@@ -93,9 +89,9 @@ class FileSessionStore:
         try:
             if not self._path.exists():
                 return None
-            if _POSIX:
+            if POSIX:
                 mode = self._path.stat().st_mode
-                if mode & _GROUP_OR_OTHER:
+                if mode & GROUP_OR_OTHER:
                     raise SessionStoreError("session file permissions are wider than 0600")
             raw = self._path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -116,30 +112,10 @@ class FileSessionStore:
             "whoosh_id": session.whoosh_id,
         }
         encoded = json.dumps(payload, separators=(",", ":")) + "\n"
-        parent = self._path.parent
         try:
-            created_parent = not parent.exists()
-            parent.mkdir(mode=_OWNER_ONLY_DIR, parents=True, exist_ok=True)
-            if created_parent and _POSIX:
-                parent.chmod(_OWNER_ONLY_DIR)
-            fd, tmp_name = tempfile.mkstemp(prefix=f".{self._path.name}.", dir=parent)
+            write_owner_only_file(self._path, encoded.encode())
         except OSError as exc:
             raise SessionStoreError("session file could not be written") from exc
-        tmp_path = Path(tmp_name)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(encoded.encode())
-                handle.flush()
-                os.fsync(handle.fileno())
-            if _POSIX:
-                tmp_path.chmod(_OWNER_ONLY_FILE)
-            tmp_path.replace(self._path)
-        except OSError as exc:
-            tmp_path.unlink(missing_ok=True)
-            raise SessionStoreError("session file could not be written") from exc
-        except BaseException:
-            tmp_path.unlink(missing_ok=True)
-            raise
 
     def clear(self) -> None:
         """Remove the stored session if it exists."""

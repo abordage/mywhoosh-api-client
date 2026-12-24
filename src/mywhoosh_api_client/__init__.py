@@ -2,6 +2,7 @@
 
 from importlib.metadata import version
 
+from mywhoosh_api_client._cache import Cache, FileCache
 from mywhoosh_api_client._client import Client
 from mywhoosh_api_client._errors import (
     APIError,
@@ -57,6 +58,7 @@ __all__ = [
     "ActivitySummary",
     "AuthenticationError",
     "BestPower",
+    "Cache",
     "CalendarEntry",
     "CalendarEntryState",
     "CalendarEntryType",
@@ -64,6 +66,7 @@ __all__ = [
     "CustomWorkout",
     "DeviceTrustError",
     "FavoriteWorkout",
+    "FileCache",
     "FileSessionStore",
     "Gender",
     "LoginResult",
