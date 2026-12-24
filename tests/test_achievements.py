@@ -147,12 +147,12 @@ def test_list_achievements_reads_catalog_and_progress() -> None:
     http_client.close()
 
 
-def test_list_achievements_keeps_a_new_section_and_skips_season_pass() -> None:
+def test_list_achievements_keeps_a_new_section_and_ignores_top_level_season_pass() -> None:
     catalog = _catalog(
         ("General", [_achievement()]),
-        ("SeasonPass", [_achievement(id="season-secret", name="Season secret")]),
         ("Events", [_achievement(id="event-secret", name="Event secret", categoryId="Arcade")]),
     )
+    catalog["SeasonPass"] = [_achievement(id="season-secret", name="Season secret")]
     client, http_client, _store = _client(_handler(catalog, _progress()))
     achievements = client.list_achievements()
     assert [item.id for item in achievements] == [ACHIEVEMENT_ID, "event-secret"]
@@ -315,7 +315,7 @@ def test_numeric_ids_become_strings() -> None:
     ("catalog", "progress", "field"),
     [
         (_catalog(("General", [_achievement(id="")])), _progress(), "id"),
-        (_catalog(("General", [_achievement(id=True)])), _progress(), "id"),
+        (_catalog(("General", [_achievement(id=True)])), _progress(), "achievements response"),
         (_catalog(("General", [_achievement(name="   ")])), _progress(), "name"),
         (_catalog(("General", [_achievement(name=1)])), _progress(), "name"),
         (_catalog(("General", [_achievement(description=1)])), _progress(), "description"),
@@ -357,6 +357,11 @@ def test_numeric_ids_become_strings() -> None:
             _catalog(),
             _progress({"achievementId": "", "achievementProgress": 1, "isComplete": False}),
             "id",
+        ),
+        (
+            _catalog(),
+            _progress({"achievementId": True, "achievementProgress": 1, "isComplete": False}),
+            "achievement progress response",
         ),
     ],
 )

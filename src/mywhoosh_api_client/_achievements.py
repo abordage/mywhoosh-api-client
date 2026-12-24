@@ -11,7 +11,6 @@ from mywhoosh_api_client._payload import checked_envelope, finite_number, json_o
 CHALLENGES_PATH = "/http-service/v1/game/challenges"
 PROGRESS_PATH = "/http-service/v1/achievement-trophies/player-achievement"
 SPORT_TYPE = "Cycling"
-_SKIPPED_SECTION = "SeasonPass"
 _MAP_COMPLETION = "MapCompletion"
 _TIME = "Time"
 _CATEGORIES = {
@@ -96,8 +95,6 @@ def _parse_catalog(content: bytes) -> tuple[_CatalogItem, ...]:
     parsed: list[_CatalogItem] = []
     seen: set[str] = set()
     for section, items in totals.items():
-        if section == _SKIPPED_SECTION:
-            continue
         prefix = f"TotalAchievements.{section}"
         if not isinstance(items, list):
             raise ResponseError(f"achievements response is incomplete: {prefix}:list_type")
@@ -115,12 +112,12 @@ def _parse_catalog_item(item: object, prefix: str) -> _CatalogItem:
         raise ResponseError(f"achievements response is incomplete: {prefix}:dict_type")
     achievement_type = _optional_text(item.get("type"), f"{prefix}.type")
     return _CatalogItem(
-        id=_required_id(item.get("id"), f"{prefix}.id"),
+        id=_required_id(item.get("id"), f"{prefix}.id", "achievements"),
         name=_required_name(item.get("name"), f"{prefix}.name"),
         description=_optional_stripped(item.get("description"), f"{prefix}.description"),
         category=_category(item.get("categoryId"), achievement_type, f"{prefix}.category"),
         goal=_required_number(item.get("amount"), f"{prefix}.goal"),
-        route_id=_optional_id(item.get("routeId"), f"{prefix}.route_id"),
+        route_id=_optional_id(item.get("routeId"), f"{prefix}.route_id", "achievements"),
         achievement_type=achievement_type,
         accumulative=_optional_bool(item.get("isAccumulative"), f"{prefix}.isAccumulative"),
     )
@@ -138,7 +135,9 @@ def _parse_progress(content: bytes) -> dict[str, _ProgressItem]:
         prefix = f"achievementProgressArr.{index}"
         if not isinstance(item, dict):
             raise ResponseError(f"achievement progress response is incomplete: {prefix}:dict_type")
-        achievement_id = _required_id(item.get("achievementId"), f"{prefix}.id")
+        achievement_id = _required_id(
+            item.get("achievementId"), f"{prefix}.id", "achievement progress"
+        )
         if achievement_id in records:
             continue
         records[achievement_id] = _ProgressItem(
@@ -169,21 +168,20 @@ def _category(
     return AchievementCategory.UNKNOWN
 
 
-def _required_id(value: object, field: str) -> str:
+def _required_id(value: object, field: str, kind: str) -> str:
     if isinstance(value, bool):
-        raise ResponseError(f"achievements response is incomplete: {field}")
+        raise ResponseError(f"{kind} response is incomplete: {field}")
     if isinstance(value, int):
         return str(value)
     if isinstance(value, str) and value != "":
         return value
-    kind = "achievement progress" if field.startswith("achievementProgressArr") else "achievements"
     raise ResponseError(f"{kind} response is incomplete: {field}")
 
 
-def _optional_id(value: object, field: str) -> str | None:
+def _optional_id(value: object, field: str, kind: str) -> str | None:
     if value is None or value == "":
         return None
-    return _required_id(value, field)
+    return _required_id(value, field, kind)
 
 
 def _required_name(value: object, field: str) -> str:
