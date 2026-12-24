@@ -96,7 +96,7 @@ except WriteOutcomeUnknownError:
 
 ## Delete
 
-`delete_calendar_entry` deletes one entry by id. It does not check the entry state. It deletes a completed entry if the server allows it.
+`delete_calendar_entry` deletes one entry. Pass a `CalendarEntry` or an id. It does not check the entry state. It deletes a completed entry if the server allows it.
 
 Deleting an entry that is already gone is not an error. After `WriteOutcomeUnknownError`, call `delete_calendar_entry` again with the same id.
 

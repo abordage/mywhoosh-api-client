@@ -18,14 +18,14 @@ A missing or empty title is `None`. A missing identifier raises `ResponseError` 
 
 The request address contains `whoosh_id`. The library log does not write that address. `httpx` at INFO writes request URLs, so leave `httpx` below INFO if the log must not contain `whoosh_id`.
 
-`add_favorite_workout` adds one catalog workout to favorites. Pass the catalog `Workout`. `remove_favorite_workout` removes one workout by id. Both return the list read back from the server. The workout id must be a decimal number without leading zeros and at most 19 digits.
+`add_favorite_workout` adds one catalog workout to favorites. Pass the catalog `Workout`. An id is not enough: the server stores the title, and the client cannot take it from the id alone. `remove_favorite_workout` removes one workout. Pass a catalog `Workout`, a `FavoriteWorkout` or an id. Both return the list read back from the server. The workout id must be a decimal number without leading zeros and at most 19 digits.
 
 The server stores the favorite list as a whole. A change made in the official app between the read and the write is lost. Close the app before calling these methods. If the write was sent and it is unknown whether the server applied it, or the confirming read failed or returned another list, the method raises `WriteOutcomeUnknownError`. Call the same method again with the same arguments.
 
 ```python
 workout = next(item for item in client.list_workouts() if item.id == "42")
 client.add_favorite_workout(workout)
-client.remove_favorite_workout(workout.id)
+client.remove_favorite_workout(workout)
 ```
 
 If the workout is already a favorite, `add_favorite_workout` does not write. If it is already absent, `remove_favorite_workout` does not write. Removing the only favorite writes an empty list.
@@ -123,7 +123,7 @@ A missing or empty description is `None`. A missing `tss` or intensity factor is
 
 ## Create, update and delete custom workouts
 
-`create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
+`create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout. Both `update_custom_workout` and `delete_custom_workout` accept a `CustomWorkout` or an id. A catalog `Workout` is rejected. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
 
 `create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. If the workout is not in the current list, `update_custom_workout` raises `WorkoutNotFoundError` and does not send the write. `delete_custom_workout` does not read the list before the write. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `RequestRefusedError` and does not read the list. After an accepted delete the method reads the list. If the workout is gone, the call succeeds. If it is still present, the method waits 0.5, 1, 2 and 4 seconds and reads the list after each wait. If the workout is still present, or a confirming read fails, the method raises `WriteOutcomeUnknownError`. The library does not send the delete again.
 
@@ -192,14 +192,14 @@ Take the steps from `list_custom_workouts`, replace one with `model_copy`, and s
 workout = next(item for item in client.list_custom_workouts() if item.title == "VO2max 5x4")
 steps = list(workout.steps)
 steps[1] = steps[1].model_copy(update={"power_start": 1.1, "power_end": 1.1})
-client.update_custom_workout(workout.id, steps=steps)
-client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
+client.update_custom_workout(workout, steps=steps)
+client.update_custom_workout(workout, title="VO2max 5x4 hard")
 ```
 
 ### Delete
 
 ```python
-client.delete_custom_workout(workout.id)
+client.delete_custom_workout(workout)
 ```
 
 The server can accept a delete and not apply it, for example when another delete was sent just before. `delete_custom_workout` returns only after the workout is gone from the list, so workouts can be deleted one after another. If the method raises `WriteOutcomeUnknownError`, call it again with the same id.

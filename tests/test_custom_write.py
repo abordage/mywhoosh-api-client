@@ -11,9 +11,11 @@ import pytest
 from mywhoosh_api_client import (
     APIError,
     Client,
+    CustomWorkout,
     RequestRefusedError,
     ResponseError,
     Session,
+    Workout,
     WorkoutMessage,
     WorkoutNotFoundError,
     WorkoutStep,
@@ -838,7 +840,53 @@ def test_invalid_workout_id_raises_before_request() -> None:
         raise AssertionError("request must not be sent")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ValueError, match="workout_id"):
+    with pytest.raises(
+        ValueError,
+        match="workout id must be a decimal number without leading zeros and at most 19 digits",
+    ):
         client.delete_custom_workout("042")
+    with pytest.raises(
+        ValueError,
+        match="workout id must be a decimal number without leading zeros and at most 19 digits",
+    ):
+        client.update_custom_workout("042", title=NEW_TITLE)
+    client.close()
+    http_client.close()
+
+
+def _custom() -> CustomWorkout:
+    return CustomWorkout(id=WORKOUT_ID, title=TITLE, duration=timedelta(hours=1))
+
+
+def test_update_and_delete_accept_custom_workout() -> None:
+    server = _Server()
+    client, http_client, _store = _client(server.handler)
+    updated = client.update_custom_workout(_custom(), title=NEW_TITLE)
+    assert updated.title == NEW_TITLE
+    client.delete_custom_workout(_custom())
+    assert server.deletes == [WORKOUT_ID]
+    client.close()
+    http_client.close()
+
+
+def test_custom_write_rejects_catalog_workout_without_values() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("request must not be sent")
+
+    catalog = Workout(
+        id=WORKOUT_ID,
+        title=TITLE,
+        duration=timedelta(hours=1),
+        category="Endurance",
+    )
+    client, http_client, _store = _client(handler)
+    with pytest.raises(ValueError, match="CustomWorkout or an id") as caught:
+        client.update_custom_workout(catalog, title=NEW_TITLE)  # type: ignore[arg-type]
+    assert WORKOUT_ID not in str(caught.value)
+    assert TITLE not in str(caught.value)
+    with pytest.raises(ValueError, match="CustomWorkout or an id") as caught:
+        client.delete_custom_workout(catalog)  # type: ignore[arg-type]
+    assert WORKOUT_ID not in str(caught.value)
+    assert TITLE not in str(caught.value)
     client.close()
     http_client.close()

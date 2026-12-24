@@ -72,9 +72,9 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `list_custom_workouts` | Returns custom workouts | No |
 | `create_custom_workout` | Creates one custom workout | Yes |
 | `update_custom_workout` | Changes one custom workout | Yes |
-| `delete_custom_workout` | Deletes one custom workout by id | Yes |
+| `delete_custom_workout` | Deletes one custom workout | Yes |
 | `schedule_workout` | Places one workout on the calendar | Yes |
-| `delete_calendar_entry` | Deletes one calendar entry by id | Yes |
+| `delete_calendar_entry` | Deletes one calendar entry | Yes |
 
 ## Reference
 
