@@ -94,15 +94,19 @@ def checked_write_envelope(payload: dict[str, object], kind: str) -> dict[str, o
     """Reject a failed write envelope.
 
     A body code 401 means the token was rejected. A body code 400-499 is an
-    explicit refusal. Any other failed or incomplete envelope leaves the
-    write outcome unknown.
+    explicit refusal. ``error`` true, ``status`` false or any other failed
+    envelope leaves the write outcome unknown.
     """
     code = int_code(payload)
     if code == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if code is not None and 400 <= code <= 499:
         raise _refused(kind, code)
-    if payload.get("status") is False or (code is not None and code != 200):
+    if (
+        payload.get("error") is True
+        or payload.get("status") is False
+        or (code is not None and code != 200)
+    ):
         raise WriteOutcomeUnknownError("write outcome is unknown") from _refused(kind, code)
     return payload
 

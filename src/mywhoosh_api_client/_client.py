@@ -792,7 +792,6 @@ class Client:
                 whether the server applied it.
             RequestRefusedError: The write was refused with body code 400-499,
                 or the delete was refused because the workout is used in a plan.
-            ResponseError: The confirming list body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)

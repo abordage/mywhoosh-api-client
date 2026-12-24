@@ -323,7 +323,7 @@ def test_body_code_401_with_reauth_logs_in_once_more() -> None:
     http_client.close()
 
 
-def test_body_code_500_raises_response_error() -> None:
+def test_body_code_500_raises_request_refused_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"code": 500, "status": False})
 

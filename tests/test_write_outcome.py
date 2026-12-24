@@ -413,6 +413,33 @@ def test_write_body_4xx_is_request_refused_error(method: str, code: int) -> None
     [
         "schedule_workout",
         "delete_calendar_entry",
+        "create_custom_workout",
+        "update_custom_workout",
+    ],
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": True},
+        {"error": True, "code": 200},
+    ],
+)
+def test_write_error_true_is_unknown(method: str, body: dict[str, object]) -> None:
+    account = _Account()
+    account.write_body = body
+    client, http_client = _client(account.handler)
+    with pytest.raises(WriteOutcomeUnknownError, match=method) as caught:
+        _call(client, method)
+    assert isinstance(caught.value.__cause__, RequestRefusedError)
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "schedule_workout",
+        "delete_calendar_entry",
         "add_favorite_workout",
         "remove_favorite_workout",
         "create_custom_workout",
