@@ -94,6 +94,34 @@ The call above looks at the last 30 days. An activity without `activity_file_id`
 
 A program with a database can store `Activity.id` and pass `since` with a margin. An activity uploaded late and older than `since` is not returned.
 
+## Summary
+
+`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`. This is a separate request for each activity.
+
+```python
+activity = client.list_activities().activities[0]
+summary = client.get_activity_summary(activity)
+print(summary.normalized_power_watts, summary.tss)
+```
+
+If the file identifier was saved earlier and the list does not need to be read again:
+
+```python
+summary = client.get_activity_summary("saved-activity-file-id")
+```
+
+| Field | Unit |
+| --- | --- |
+| `ActivitySummary.normalized_power_watts` | W |
+| `ActivitySummary.work_kj` | kJ |
+| `ActivitySummary.tss` | score |
+| `ActivitySummary.intensity_factor` | fraction |
+| `ActivitySummary.average_watts_per_kg` | W/kg |
+
+A field the server omits or sends as `null` is `None`. Zero is kept. `intensity_factor` is Normalized Power divided by FTP; 0.82 means 82% of FTP. `tss` is Training Stress Score. `work_kj` is work for the whole ride. `intensity_factor` and `tss` are the values reported by the server.
+
+A value of the wrong type, a negative value or a non-finite value raises `ResponseError`. If `data` is not an object, or none of the five fields is present, the call also raises `ResponseError`.
+
 ## FIT file
 
 `download_fit` returns the original FIT bytes of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session must contain `whoosh_id`.

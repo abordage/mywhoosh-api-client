@@ -172,6 +172,27 @@ class ActivityPage(BaseModel):
     total_count: int | None = None
 
 
+class ActivitySummary(BaseModel):
+    """Server summary of one activity.
+
+    All fields are omitted from ``repr``. ``normalized_power_watts`` is watts.
+    ``work_kj`` is kilojoules. ``tss`` is the server training load.
+    ``intensity_factor`` is a fraction. ``average_watts_per_kg`` is watts per
+    kilogram. Zero is kept. A missing field is ``None``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    normalized_power_watts: float | None = Field(default=None, repr=False)
+    work_kj: float | None = Field(default=None, repr=False)
+    tss: float | None = Field(default=None, repr=False)
+    intensity_factor: float | None = Field(default=None, repr=False)
+    average_watts_per_kg: float | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "ActivitySummary()"
+
+
 class Gender(StrEnum):
     """Account gender: male, female, or unknown."""
 

@@ -58,6 +58,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `list_activities` | Returns one page of activities | No |
 | `iter_activities` | Yields activities, optionally from a start time | No |
 | `download_fit` | Returns the original FIT bytes | No |
+| `get_activity_summary` | Returns the server summary of one activity | No |
 | `get_profile` | Returns the account profile | No |
 | `update_profile` | Writes FTP, weight or height | Yes |
 | `list_calendar` | Returns calendar entries in a period | No |
