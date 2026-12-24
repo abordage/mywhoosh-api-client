@@ -1,9 +1,7 @@
-import io
 import json
 import logging
 import re
 import traceback
-import zipfile
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -21,7 +19,7 @@ from mywhoosh_api_client import (
     WorkoutStepType,
     WriteOutcomeUnknownError,
 )
-from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_archive
+from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_records
 from mywhoosh_api_client._custom_write import (
     CUSTOM_WRITE_PATH,
     apply_custom_update,
@@ -42,7 +40,6 @@ TITLE = "Secret custom title"
 NEW_TITLE = "Secret updated title"
 DESCRIPTION = "Secret custom description"
 MESSAGE = "Secret custom message"
-ZIP_URL = "https://cdn.example.test/custom-secret.zip"
 
 
 def _client(
@@ -122,17 +119,20 @@ def _record(**overrides: object) -> dict[str, object]:
     return payload
 
 
-def _zip_bytes(records: list[dict[str, object]] | None = None) -> bytes:
-    items = [_record()] if records is None else records
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for index, record in enumerate(items):
-            archive.writestr(f"folder/{index}.json", json.dumps(record))
-    return buffer.getvalue()
+def _list_item(record: dict[str, object]) -> dict[str, object]:
+    item = dict(record)
+    if "WorkoutId" not in item and "Id" in item:
+        item["WorkoutId"] = item["Id"]
+        del item["Id"]
+    item.setdefault("UserId", "user-secret-id")
+    item.setdefault("_id", "mongo-secret")
+    item.setdefault("createdAt", "2026-01-01T00:00:00.000Z")
+    item.setdefault("updatedAt", "2026-01-01T00:00:00.000Z")
+    return item
 
 
-def _list_body(count: int, url: str | None = ZIP_URL) -> dict[str, object]:
-    return {"status": True, "data": {"workoutCount": count, "workoutZipUrl": url}}
+def _list_body(records: list[dict[str, object]]) -> dict[str, object]:
+    return {"status": True, "data": [_list_item(item) for item in records]}
 
 
 def _write_ok() -> dict[str, object]:
@@ -152,12 +152,7 @@ class _Server:
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == CUSTOM_PATH and request.method == "GET":
             self.reads += 1
-            if not self.records:
-                return httpx.Response(200, json=_list_body(0, None))
-            return httpx.Response(200, json=_list_body(len(self.records)))
-        if str(request.url) == ZIP_URL:
-            assert "Authorization" not in request.headers
-            return httpx.Response(200, content=_zip_bytes(self.records))
+            return httpx.Response(200, json=_list_body(self.records))
         if request.url.path == CUSTOM_WRITE_PATH and request.method == "POST":
             if self.write_error is not None:
                 raise self.write_error
@@ -541,7 +536,9 @@ def test_encoded_steps_round_trip_for_every_type() -> None:
         description=DESCRIPTION,
         steps=_steps(),
     )
-    parsed = parse_custom_archive(_zip_bytes([workout]), 1)[0]
+    parsed = parse_custom_records(
+        json.dumps({"status": True, "data": [_list_item(workout)]}).encode()
+    )[0].workout
     assert parsed.steps == _steps()
 
 
@@ -602,7 +599,7 @@ def test_custom_write_logs_and_errors_omit_private_fields(
     assert TITLE not in text
     assert NEW_TITLE not in text
     assert ACCESS not in text
-    assert ZIP_URL not in text
+    assert "user-secret-id" not in text
     client.close()
     http_client.close()
 
@@ -653,43 +650,24 @@ def test_surrogate_text_raises_before_request() -> None:
     http_client.close()
 
 
-def test_update_posts_once_after_missing_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
-    server = _Server()
-    zip_calls = {"count": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == ZIP_URL:
-            zip_calls["count"] += 1
-            if zip_calls["count"] == 1:
-                return httpx.Response(404)
-        return server.handler(request)
-
-    client, http_client, _store = _client(handler)
+def test_update_keeps_unknown_field_and_drops_list_service_fields() -> None:
+    server = _Server(records=[_record(UnknownKeep="keep-me")])
+    client, http_client, _store = _client(server.handler)
     client.update_custom_workout(WORKOUT_ID, title=NEW_TITLE)
-    assert len(server.posts) == 1
-    assert zip_calls["count"] == 2
-    client.close()
-    http_client.close()
-
-
-def test_create_does_not_post_when_archive_stays_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("mywhoosh_api_client._client.time.time", lambda: 1_700_000_000)
-    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
-    server = _Server(records=[_record()])
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == ZIP_URL:
-            return httpx.Response(404)
-        return server.handler(request)
-
-    client, http_client, _store = _client(handler)
-    with pytest.raises(APIError) as caught:
-        client.create_custom_workout(title=TITLE, steps=_steps())
-    assert caught.value.status_code == 404
-    assert server.posts == []
+    sent = server.posts[0]["WorkoutsData"]
+    assert isinstance(sent, list)
+    body = sent[0]
+    assert isinstance(body, dict)
+    assert body["UnknownKeep"] == "keep-me"
+    assert body["Id"] == 42
+    assert "WorkoutId" not in body
+    assert "UserId" not in body
+    assert "_id" not in body
+    assert "createdAt" not in body
+    assert "updatedAt" not in body
+    assert body["Environment"] == "E_Outside"
+    assert body["ScheduledDate"] == ""
+    assert body["WokoutAssociationId"] == 0
     client.close()
     http_client.close()
 

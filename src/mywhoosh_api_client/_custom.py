@@ -8,12 +8,15 @@ from dataclasses import dataclass
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout
 from mywhoosh_api_client._payload import checked_envelope, json_object
-from mywhoosh_api_client._steps import folded_object
 from mywhoosh_api_client._workout_record import WorkoutRecord, parse_workout_record
-from mywhoosh_api_client._zip import iter_zip_members
 
-CUSTOM_PATH = "/api/v2/client/custom-workout-upload/0"
+CUSTOM_PATH = "/api/v2/workout-builder/my-workouts/0"
+CUSTOM_ENVIRONMENT = "E_Outside"
+CUSTOM_SCHEDULED_DATE = ""
+CUSTOM_ASSOCIATION_ID = 0
 _KIND = "custom workout"
+_DROP_FIELDS = ("WorkoutId", "UserId", "_id", "createdAt", "updatedAt")
+_MISSING = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,48 +27,53 @@ class CustomWorkoutRecord:
     workout: CustomWorkout
 
 
-def parse_custom_list(content: bytes) -> tuple[int, str | None]:
-    """Return ``workoutCount`` and the ZIP URL. A zero count needs no URL."""
+def parse_custom_records(content: bytes) -> tuple[CustomWorkoutRecord, ...]:
+    """Return original objects paired with parsed custom workouts."""
     payload = checked_envelope(json_object(content, _KIND), _KIND)
     data = payload.get("data")
-    if not isinstance(data, dict):
+    if not isinstance(data, list):
         raise ResponseError(f"{_KIND} response is incomplete: data")
-    fields = folded_object(data)
-    count = fields.get("workoutcount")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        raise ResponseError(f"{_KIND} response is incomplete: workoutCount")
-    if count == 0:
-        return 0, None
-    url = fields.get("workoutzipurl")
-    if not isinstance(url, str) or url == "":
-        raise ResponseError(f"{_KIND} response is incomplete: workoutZipUrl")
-    return count, url
-
-
-def parse_custom_archive(payload: bytes, expected: int) -> tuple[CustomWorkout, ...]:
-    """Return custom workouts from a ZIP archive."""
-    return tuple(item.workout for item in parse_custom_records(payload, expected))
-
-
-def parse_custom_records(payload: bytes, expected: int) -> tuple[CustomWorkoutRecord, ...]:
-    """Return original objects paired with parsed custom workouts."""
     records: list[CustomWorkoutRecord] = []
     seen: set[str] = set()
-    for _filename, raw in iter_zip_members(payload, _KIND, _is_custom_workout):
-        item = _json_record(raw, f"workouts.{len(records)}")
+    for index, item in enumerate(data):
+        prefix = f"workouts.{index}"
+        if not isinstance(item, dict):
+            raise ResponseError(f"{_KIND} response is incomplete: {prefix}")
+        raw = custom_record_from_list_item(item, prefix)
+        encoded = json.dumps(raw, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
         parsed = parse_workout_record(
-            raw,
-            f"workouts.{len(records)}",
+            encoded,
+            prefix,
             _KIND,
             allow_zero_time=True,
         )
         if parsed.workout_id in seen:
-            raise ResponseError(f"{_KIND} archive has a duplicate workout id")
+            raise ResponseError(f"{_KIND} response has a duplicate workout id")
         seen.add(parsed.workout_id)
-        records.append(CustomWorkoutRecord(raw=item, workout=_public_workout(parsed)))
-    if len(records) != expected:
-        raise ResponseError(f"{_KIND} archive workout count does not match")
+        records.append(CustomWorkoutRecord(raw=raw, workout=_public_workout(parsed)))
     return tuple(records)
+
+
+def custom_record_from_list_item(
+    item: dict[str, object],
+    prefix: str = "workout",
+) -> dict[str, object]:
+    """Return one list record in the form used for a later write."""
+    raw = dict(item)
+    workout_id = _take_field(raw, "WorkoutId")
+    if workout_id is _MISSING:
+        raise ResponseError(f"{_KIND} response is incomplete: {prefix}.WorkoutId")
+    _require_workout_id(workout_id, f"{prefix}.WorkoutId")
+    raw["Id"] = workout_id
+    for name in _DROP_FIELDS:
+        _drop_field(raw, name)
+    if not _has_field(raw, "Environment"):
+        raw["Environment"] = CUSTOM_ENVIRONMENT
+    if not _has_field(raw, "ScheduledDate"):
+        raw["ScheduledDate"] = CUSTOM_SCHEDULED_DATE
+    if not _has_field(raw, "WokoutAssociationId"):
+        raw["WokoutAssociationId"] = CUSTOM_ASSOCIATION_ID
+    return raw
 
 
 def custom_workout_from_record(item: dict[str, object]) -> CustomWorkout:
@@ -86,15 +94,31 @@ def _public_workout(record: WorkoutRecord) -> CustomWorkout:
     )
 
 
-def _json_record(raw: bytes, prefix: str) -> dict[str, object]:
-    try:
-        item = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise ResponseError(f"{_KIND} response is incomplete: {prefix}") from None
-    if not isinstance(item, dict):
-        raise ResponseError(f"{_KIND} response is incomplete: {prefix}")
-    return item
+def _take_field(item: dict[str, object], name: str) -> object:
+    folded = name.casefold()
+    for key in item:
+        if str(key).casefold() == folded:
+            return item[key]
+    return _MISSING
 
 
-def _is_custom_workout(filename: str) -> bool:
-    return filename.lower().endswith(".json")
+def _drop_field(item: dict[str, object], name: str) -> None:
+    folded = name.casefold()
+    for key in list(item):
+        if str(key).casefold() == folded:
+            del item[key]
+
+
+def _has_field(item: dict[str, object], name: str) -> bool:
+    folded = name.casefold()
+    return any(str(key).casefold() == folded for key in item)
+
+
+def _require_workout_id(value: object, field: str) -> None:
+    if isinstance(value, bool) or value is None:
+        raise ResponseError(f"{_KIND} response is incomplete: {field}")
+    if isinstance(value, int):
+        return
+    if isinstance(value, str) and value != "" and value.strip() == value:
+        return
+    raise ResponseError(f"{_KIND} response is incomplete: {field}")
