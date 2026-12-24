@@ -173,7 +173,9 @@ class _Server:
             self.records.append(sent)
             return httpx.Response(201, json=_write_ok())
         if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
-            self.deletes.append(request.url.path.rsplit("/", 1)[-1])
+            workout_id = request.url.path.rsplit("/", 1)[-1]
+            self.deletes.append(workout_id)
+            self.records = [item for item in self.records if str(item.get("Id")) != workout_id]
             return httpx.Response(200, json=_write_ok())
         raise AssertionError(f"unexpected {request.method} {request.url.path}")
 
@@ -268,12 +270,161 @@ def test_update_without_fields_raises_before_request() -> None:
     http_client.close()
 
 
-def test_delete_custom_workout_does_not_read() -> None:
+def test_delete_custom_workout_confirms_from_the_list() -> None:
     server = _Server()
     client, http_client, _store = _client(server.handler)
     client.delete_custom_workout(WORKOUT_ID)
-    assert server.reads == 0
+    assert server.reads == 1
     assert server.deletes == [WORKOUT_ID]
+    assert server.records == []
+    client.close()
+    http_client.close()
+
+
+def test_delete_missing_workout_is_not_an_error() -> None:
+    server = _Server(records=[])
+    client, http_client, _store = _client(server.handler)
+    client.delete_custom_workout(WORKOUT_ID)
+    assert server.deletes == [WORKOUT_ID]
+    assert server.reads == 1
+    client.close()
+    http_client.close()
+
+
+def test_delete_waits_until_the_workout_leaves_the_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", sleeps.append)
+    server = _Server()
+    remaining = {"reads": 2}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH and request.method == "GET":
+            remaining["reads"] -= 1
+            if remaining["reads"] > 0:
+                server.reads += 1
+                return httpx.Response(200, json=_list_body([_record()]))
+        return server.handler(request)
+
+    client, http_client, _store = _client(handler)
+    client.delete_custom_workout(WORKOUT_ID)
+    assert sleeps == [0.5]
+    assert server.deletes == [WORKOUT_ID]
+    client.close()
+    http_client.close()
+
+
+def test_delete_still_present_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", sleeps.append)
+    server = _Server()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
+            server.deletes.append(request.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, json=_write_ok())
+        return server.handler(request)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(WriteOutcomeUnknownError, match="delete_custom_workout") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert isinstance(caught.value.__cause__, ResponseError)
+    assert sleeps == [0.5, 1.0, 2.0, 4.0]
+    assert server.deletes == [WORKOUT_ID]
+    client.close()
+    http_client.close()
+
+
+def test_delete_confirm_read_failure_is_unknown() -> None:
+    server = _Server()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH and request.method == "GET":
+            raise httpx.ConnectError("down")
+        return server.handler(request)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(WriteOutcomeUnknownError, match="delete_custom_workout") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert server.deletes == [WORKOUT_ID]
+    assert caught.value.__cause__ is not None
+    client.close()
+    http_client.close()
+
+
+def test_delete_confirm_401_does_not_resend_delete() -> None:
+    calls = {"login": 0, "delete": 0, "list": 0}
+    gone = {"value": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={"Success": True, "AccessToken": "fresh-token", "WhooshId": WHOOSH_ID},
+            )
+        if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
+            calls["delete"] += 1
+            gone["value"] = True
+            return httpx.Response(200, json=_write_ok())
+        if request.url.path == CUSTOM_PATH and request.method == "GET":
+            calls["list"] += 1
+            if calls["list"] == 1:
+                return httpx.Response(401)
+            records = [] if gone["value"] else [_record()]
+            return httpx.Response(200, json=_list_body(records))
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(
+        http_client=http_client,
+        session_store=store,
+        username=USERNAME,
+        password=CALLER_VALUE,
+    )
+    client.delete_custom_workout(WORKOUT_ID)
+    assert calls["login"] == 1
+    assert calls["delete"] == 1
+    assert calls["list"] == 2
+    client.close()
+    http_client.close()
+
+
+def test_two_deletes_wait_until_the_previous_workout_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("mywhoosh_api_client._client._sleep", lambda _seconds: None)
+    records = [_record(), _record(Id=43, Name=NEW_TITLE)]
+    pending: list[str] = []
+    deletes: list[str] = []
+
+    def visible() -> list[dict[str, object]]:
+        hidden = set(pending)
+        pending.clear()
+        return [item for item in records if str(item.get("Id")) not in hidden]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == CUSTOM_PATH and request.method == "GET":
+            current = visible()
+            records[:] = current
+            return httpx.Response(200, json=_list_body(current))
+        if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
+            workout_id = request.url.path.rsplit("/", 1)[-1]
+            deletes.append(workout_id)
+            if pending:
+                return httpx.Response(200, json=_write_ok())
+            pending.append(workout_id)
+            return httpx.Response(200, json=_write_ok())
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    client, http_client, _store = _client(handler)
+    client.delete_custom_workout(WORKOUT_ID)
+    client.delete_custom_workout("43")
+    assert deletes == [WORKOUT_ID, "43"]
+    assert records == []
     client.close()
     http_client.close()
 
@@ -281,10 +432,16 @@ def test_delete_custom_workout_does_not_read() -> None:
 PLAN_NAME = "Secret training plan"
 
 
-def _delete_handler(body: dict[str, object]) -> Callable[[httpx.Request], httpx.Response]:
+def _delete_handler(
+    body: dict[str, object],
+    *,
+    confirm: bool = False,
+) -> Callable[[httpx.Request], httpx.Response]:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
             return httpx.Response(200, json=body)
+        if confirm and request.url.path == CUSTOM_PATH and request.method == "GET":
+            return httpx.Response(200, json=_list_body([]))
         raise AssertionError(f"unexpected {request.method} {request.url.path}")
 
     return handler
@@ -312,7 +469,7 @@ def test_delete_error_true_without_data_is_response_error() -> None:
 
 def test_delete_error_false_succeeds() -> None:
     client, http_client, _store = _client(
-        _delete_handler({"status": True, "error": False, "message": "ok"})
+        _delete_handler({"status": True, "error": False, "message": "ok"}, confirm=True)
     )
     client.delete_custom_workout(WORKOUT_ID)
     client.close()
@@ -359,6 +516,8 @@ def test_delete_error_true_with_body_401_relogs() -> None:
                     json={"error": True, "code": 401, "data": [PLAN_NAME]},
                 )
             return httpx.Response(200, json=_write_ok())
+        if request.url.path == CUSTOM_PATH and request.method == "GET":
+            return httpx.Response(200, json=_list_body([]))
         raise AssertionError(f"unexpected {request.method} {request.url.path}")
 
     store = MemorySessionStore()
