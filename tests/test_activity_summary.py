@@ -205,23 +205,24 @@ def test_missing_file_id_does_not_send_a_request() -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("field", "value", "public"),
     [
-        ("normalizePower", "210"),
-        ("totalWorkout", True),
-        ("traningLoad", -1),
-        ("intensity", float("inf")),
-        ("wattPerKg", float("nan")),
+        ("normalizePower", "210", "normalized_power_watts"),
+        ("totalWorkout", True, "work_kj"),
+        ("traningLoad", -1, "tss"),
+        ("intensity", float("inf"), "intensity_factor"),
+        ("wattPerKg", float("nan"), "average_watts_per_kg"),
     ],
 )
-def test_invalid_summary_field_raises_without_the_value(field: str, value: object) -> None:
+def test_invalid_summary_field_raises_without_the_value(
+    field: str, value: object, public: str
+) -> None:
     data = _summary_data(normalizePower=METRIC)
     data[field] = value
     client, http_client, _store = _client(_ok_handler(body=_summary_body(data)))
     with pytest.raises(ResponseError) as caught:
         client.get_activity_summary(_activity())
-    message = str(caught.value)
-    assert "activity summary response is incomplete:" in message
+    assert str(caught.value) == f"activity summary response is incomplete: {public}"
     _assert_safe(caught.value)
     client.close()
     http_client.close()
