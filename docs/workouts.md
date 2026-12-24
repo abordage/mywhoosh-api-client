@@ -202,6 +202,6 @@ client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 client.delete_custom_workout(workout.id)
 ```
 
-The server can accept a delete and leave the workout in the list for a short time. `delete_custom_workout` waits until that workout is gone, so the next delete is sent after the previous one is visible in the list. If the workout is still present after the waits, call `delete_custom_workout` again with the same id.
+The server can accept a delete and not apply it, for example when another delete was sent just before. `delete_custom_workout` returns only after the workout is gone from the list, so workouts can be deleted one after another. If the method raises `WriteOutcomeUnknownError`, call it again with the same id.
 
 If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts`. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments.
