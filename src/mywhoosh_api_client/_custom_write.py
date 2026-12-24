@@ -169,8 +169,21 @@ def sent_custom_workout(workout: dict[str, object]) -> CustomWorkout:
 
 
 def parse_custom_write(content: bytes) -> None:
-    """Reject a failed custom workout write or delete envelope."""
+    """Reject a failed custom workout write envelope."""
     checked_write_envelope(write_json_object(content, _KIND), _KIND)
+
+
+def parse_custom_delete(content: bytes) -> None:
+    """Reject a failed custom workout delete envelope.
+
+    Body code 401 still means the token was rejected. ``error`` equal to
+    ``true`` is an explicit refusal. Plan names in ``data`` or ``message``
+    stay out of the error text.
+    """
+    payload = write_json_object(content, _KIND)
+    checked_write_envelope(payload, _KIND)
+    if payload.get("error") is True:
+        raise ResponseError(f"{_KIND} delete was refused")
 
 
 def find_custom_record(
