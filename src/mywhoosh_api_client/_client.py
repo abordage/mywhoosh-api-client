@@ -22,7 +22,9 @@ from mywhoosh_api_client._achievements import (
 from mywhoosh_api_client._activities import (
     ACTIVITIES_PATH,
     DOWNLOAD_PATH,
+    SUMMARY_PATH,
     parse_activities,
+    parse_activity_summary,
     parse_download_url,
 )
 from mywhoosh_api_client._calendar import (
@@ -87,6 +89,7 @@ from mywhoosh_api_client._models import (
     Achievement,
     Activity,
     ActivityPage,
+    ActivitySummary,
     CalendarEntry,
     CustomWorkout,
     FavoriteWorkout,
@@ -953,10 +956,43 @@ class Client:
             ResponseError: The file address or the FIT body could not be used.
             SessionStoreError: The session could not be read or written.
         """
-        file_id = _fit_file_id(activity)
+        file_id = _activity_file_id(activity)
         with self._lock:
             self._prepare(whoosh_id=True)
             return self._with_reauth(lambda: self._read_fit(file_id))
+
+    def get_activity_summary(self, activity: Activity | str) -> ActivitySummary:
+        """Return the server summary of one activity.
+
+        ``activity`` is an ``Activity`` or a string ``activity_file_id``. The
+        string is not ``Activity.id``. An ``Activity`` must have
+        ``activity_file_id``. The session does not need ``whoosh_id``. This is
+        a separate request for each activity. ``intensity_factor`` and ``tss``
+        are the values reported by the server.
+
+        Args:
+            activity: Activity or ``activity_file_id`` of the summary.
+
+        Returns:
+            Activity summary.
+
+        Raises:
+            ValueError: ``activity`` is not an ``Activity`` or a non-empty
+                string, or the activity has no ``activity_file_id``.
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The summary body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        file_id = _activity_file_id(activity)
+        with self._lock:
+            self._prepare()
+            return self._with_reauth(lambda: self._read_activity_summary(file_id))
 
     def get_profile(self) -> Profile:
         """Return the account profile.
@@ -1441,6 +1477,16 @@ class Client:
     def _custom_workout_listed(self, workout_id: str) -> bool:
         return find_custom_record(self._read_custom_records(), workout_id) is not None
 
+    def _read_activity_summary(self, file_id: str) -> ActivitySummary:
+        response = self._authorized_request(
+            "POST",
+            SUMMARY_PATH,
+            json={"fileId": file_id},
+            base_url=SERVICE_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_activity_summary(response.content)
+
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
         response = self._authorized_request(
@@ -1683,7 +1729,7 @@ def _require_credentials(
     return username, password
 
 
-def _fit_file_id(activity: object) -> str:
+def _activity_file_id(activity: object) -> str:
     if isinstance(activity, str):
         if activity == "":
             raise ValueError("activity_file_id must be a non-empty string")

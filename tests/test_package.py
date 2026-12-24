@@ -23,6 +23,7 @@ PUBLIC = {
     "AchievementCategory",
     "Activity",
     "ActivityPage",
+    "ActivitySummary",
     "AuthenticationError",
     "BestPower",
     "CalendarEntry",

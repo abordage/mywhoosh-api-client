@@ -117,6 +117,34 @@ The method asks for a new file address on every call and does not keep that addr
 
 The method checks the FIT header size and the declared length. It does not check the CRC. A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
 
+## Summary
+
+`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`. This is a separate request for each activity.
+
+```python
+activity = client.list_activities().activities[0]
+summary = client.get_activity_summary(activity)
+print(summary.normalized_power_watts, summary.tss)
+```
+
+If the file identifier was saved earlier and the list does not need to be read again:
+
+```python
+summary = client.get_activity_summary("saved-activity-file-id")
+```
+
+| Field | Unit |
+| --- | --- |
+| `ActivitySummary.normalized_power_watts` | W |
+| `ActivitySummary.work_kj` | kJ |
+| `ActivitySummary.tss` | training load |
+| `ActivitySummary.intensity_factor` | fraction |
+| `ActivitySummary.average_watts_per_kg` | W/kg |
+
+A field the server omits or sends as `null` is `None`. Zero is kept. `intensity_factor` is the server percent divided by 100. `intensity_factor` and `tss` are the values reported by the server.
+
+A value of the wrong type, a negative value or a non-finite value raises `ResponseError`. If `data` is not an object, or none of the five fields is present, the call also raises `ResponseError`.
+
 ## File address in the log
 
 `httpx` writes the request address at INFO. A signed file address can then appear in the application log. The library does not change that logger.
