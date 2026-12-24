@@ -9,6 +9,7 @@ from mywhoosh_api_client import (
     DeviceTrustError,
     MyWhooshError,
     RateLimitError,
+    RequestRefusedError,
     ResponseError,
     SessionBusyError,
     SessionStoreError,
@@ -41,6 +42,7 @@ PUBLIC = {
     "Profile",
     "ProfileTotals",
     "RateLimitError",
+    "RequestRefusedError",
     "Route",
     "RouteSegment",
     "RouteSegmentType",
@@ -99,9 +101,12 @@ def test_errors_share_one_base() -> None:
     assert issubclass(APIError, MyWhooshError)
     assert issubclass(RateLimitError, APIError)
     assert issubclass(TransportError, MyWhooshError)
+    assert issubclass(RequestRefusedError, MyWhooshError)
     assert issubclass(ResponseError, MyWhooshError)
     assert issubclass(WorkoutNotFoundError, MyWhooshError)
     assert issubclass(WriteOutcomeUnknownError, MyWhooshError)
     assert not issubclass(WriteOutcomeUnknownError, TransportError)
     assert not issubclass(WriteOutcomeUnknownError, APIError)
     assert not issubclass(WriteOutcomeUnknownError, ResponseError)
+    assert not issubclass(WriteOutcomeUnknownError, RequestRefusedError)
+    assert not issubclass(RequestRefusedError, ResponseError)

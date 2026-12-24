@@ -9,6 +9,7 @@ import pytest
 from mywhoosh_api_client import (
     Activity,
     Client,
+    RequestRefusedError,
     ResponseError,
     Session,
     TransportError,
@@ -231,7 +232,7 @@ def test_iter_activities_error_on_second_page() -> None:
     iterator = client.iter_activities()
     first = next(iterator)
     assert first.id == "a"
-    with pytest.raises(ResponseError):
+    with pytest.raises(RequestRefusedError):
         next(iterator)
     assert seen == [1, 2]
     client.close()

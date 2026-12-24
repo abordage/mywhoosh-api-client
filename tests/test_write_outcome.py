@@ -10,6 +10,7 @@ from mywhoosh_api_client import (
     AuthenticationError,
     Client,
     RateLimitError,
+    RequestRefusedError,
     ResponseError,
     Session,
     TransportError,
@@ -396,12 +397,13 @@ def test_write_other_http_error_is_api_error(method: str, status: int) -> None:
     ],
 )
 @pytest.mark.parametrize("code", [400, 404, 422])
-def test_write_body_4xx_is_response_error(method: str, code: int) -> None:
+def test_write_body_4xx_is_request_refused_error(method: str, code: int) -> None:
     account = _Account()
     account.write_body = {"status": False, "code": code}
     client, http_client = _client(account.handler)
-    with pytest.raises(ResponseError, match=f"code {code}"):
+    with pytest.raises(RequestRefusedError, match=f"code {code}") as caught:
         _call(client, method)
+    assert caught.value.code == code
     client.close()
     http_client.close()
 
@@ -433,7 +435,10 @@ def test_write_unparsed_or_other_body_failure_is_unknown(method: str, body: obje
     client, http_client = _client(account.handler)
     with pytest.raises(WriteOutcomeUnknownError, match=method) as caught:
         _call(client, method)
-    assert isinstance(caught.value.__cause__, ResponseError)
+    if body == b"not-json":
+        assert isinstance(caught.value.__cause__, ResponseError)
+    else:
+        assert isinstance(caught.value.__cause__, RequestRefusedError)
     _assert_no_httpx_or_token(caught.value)
     client.close()
     http_client.close()

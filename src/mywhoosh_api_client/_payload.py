@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from mywhoosh_api_client._errors import (
     AuthenticationError,
+    RequestRefusedError,
     ResponseError,
     TokenRejectedError,
     WriteOutcomeUnknownError,
@@ -61,17 +62,23 @@ def int_code(payload: dict[str, object]) -> int | None:
     return None
 
 
+def _refused(kind: str, code: int | None) -> RequestRefusedError:
+    if code is None:
+        return RequestRefusedError(f"{kind} response failed", code=None)
+    return RequestRefusedError(f"{kind} response failed with code {code}", code=code)
+
+
 def checked_envelope(payload: dict[str, object], kind: str) -> dict[str, object]:
     """Reject a failed envelope. A body code 401 means the token was rejected."""
     code = int_code(payload)
     if code == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
-    if payload.get("status") is False:
-        if code is None:
-            raise ResponseError(f"{kind} response failed")
-        raise ResponseError(f"{kind} response failed with code {code}")
-    if code is not None and code != 200:
-        raise ResponseError(f"{kind} response failed with code {code}")
+    if (
+        payload.get("error") is True
+        or payload.get("status") is False
+        or (code is not None and code != 200)
+    ):
+        raise _refused(kind, code)
     return payload
 
 
@@ -94,13 +101,9 @@ def checked_write_envelope(payload: dict[str, object], kind: str) -> dict[str, o
     if code == 401:
         raise TokenRejectedError(AuthenticationError("token was rejected")) from None
     if code is not None and 400 <= code <= 499:
-        raise ResponseError(f"{kind} response failed with code {code}")
+        raise _refused(kind, code)
     if payload.get("status") is False or (code is not None and code != 200):
-        if code is None:
-            cause = ResponseError(f"{kind} response failed")
-        else:
-            cause = ResponseError(f"{kind} response failed with code {code}")
-        raise WriteOutcomeUnknownError("write outcome is unknown") from cause
+        raise WriteOutcomeUnknownError("write outcome is unknown") from _refused(kind, code)
     return payload
 
 

@@ -10,6 +10,7 @@ from mywhoosh_api_client import (
     ActivitySummary,
     AuthenticationError,
     Client,
+    RequestRefusedError,
     ResponseError,
     Session,
 )
@@ -251,7 +252,7 @@ def test_summary_body_error_at_http_200_raises() -> None:
         _ok_handler(body=_summary_body(error=True, code=400, data={"normalizePower": METRIC}))
     )
     with pytest.raises(
-        ResponseError, match="activity summary response failed with code 400"
+        RequestRefusedError, match="activity summary response failed with code 400"
     ) as caught:
         client.get_activity_summary(_activity())
     _assert_safe(caught.value)

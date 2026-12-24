@@ -14,6 +14,7 @@ from mywhoosh_api_client import (
     CalendarEntryState,
     CalendarEntryType,
     Client,
+    RequestRefusedError,
     ResponseError,
     Session,
     SportType,
@@ -475,11 +476,8 @@ def test_closed_client_rejects_list_calendar() -> None:
     "payload",
     [
         ["nope"],
-        {"code": 500, "data": {"taskList": []}},
         {"code": 200, "data": []},
         {"code": 200, "data": {"taskList": ["nope"]}},
-        {"code": 200, "status": False, "data": {"taskList": []}},
-        {"status": False},
     ],
 )
 def test_malformed_calendar_payload_raises_response_error(payload: object) -> None:
@@ -488,6 +486,25 @@ def test_malformed_calendar_payload_raises_response_error(payload: object) -> No
 
     client, http_client, _store = _client(handler)
     with pytest.raises(ResponseError):
+        client.list_calendar(START, END)
+    client.close()
+    http_client.close()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"code": 500, "data": {"taskList": []}},
+        {"code": 200, "status": False, "data": {"taskList": []}},
+        {"status": False},
+    ],
+)
+def test_refused_calendar_payload_raises_request_refused_error(payload: object) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    client, http_client, _store = _client(handler)
+    with pytest.raises(RequestRefusedError):
         client.list_calendar(START, END)
     client.close()
     http_client.close()

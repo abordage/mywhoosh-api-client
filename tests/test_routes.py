@@ -8,6 +8,7 @@ from mywhoosh_api_client import (
     APIError,
     AuthenticationError,
     Client,
+    RequestRefusedError,
     ResponseError,
     RouteSegmentType,
     RouteType,
@@ -327,7 +328,7 @@ def test_body_code_500_raises_response_error() -> None:
         return httpx.Response(200, json={"code": 500, "status": False})
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="routes response failed with code 500"):
+    with pytest.raises(RequestRefusedError, match="routes response failed with code 500"):
         client.list_routes()
     client.close()
     http_client.close()

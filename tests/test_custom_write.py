@@ -11,6 +11,7 @@ import pytest
 from mywhoosh_api_client import (
     APIError,
     Client,
+    RequestRefusedError,
     ResponseError,
     Session,
     WorkoutMessage,
@@ -451,17 +452,18 @@ def test_delete_error_true_with_data_is_response_error() -> None:
     client, http_client, _store = _client(
         _delete_handler({"error": True, "data": [PLAN_NAME], "message": PLAN_NAME})
     )
-    with pytest.raises(ResponseError, match="delete was refused") as caught:
+    with pytest.raises(RequestRefusedError, match="delete was refused") as caught:
         client.delete_custom_workout(WORKOUT_ID)
     assert PLAN_NAME not in str(caught.value)
     assert not isinstance(caught.value, WriteOutcomeUnknownError)
+    assert caught.value.code is None
     client.close()
     http_client.close()
 
 
 def test_delete_error_true_without_data_is_response_error() -> None:
     client, http_client, _store = _client(_delete_handler({"error": True}))
-    with pytest.raises(ResponseError, match="delete was refused"):
+    with pytest.raises(RequestRefusedError, match="delete was refused"):
         client.delete_custom_workout(WORKOUT_ID)
     client.close()
     http_client.close()
@@ -480,7 +482,7 @@ def test_delete_error_true_with_status_false_is_response_error() -> None:
     client, http_client, _store = _client(
         _delete_handler({"error": True, "status": False, "data": [PLAN_NAME]})
     )
-    with pytest.raises(ResponseError, match="delete was refused") as caught:
+    with pytest.raises(RequestRefusedError, match="delete was refused") as caught:
         client.delete_custom_workout(WORKOUT_ID)
     assert PLAN_NAME not in str(caught.value)
     client.close()
@@ -491,7 +493,7 @@ def test_delete_error_true_with_code_500_is_response_error() -> None:
     client, http_client, _store = _client(
         _delete_handler({"error": True, "code": 500, "data": [PLAN_NAME]})
     )
-    with pytest.raises(ResponseError, match="delete was refused") as caught:
+    with pytest.raises(RequestRefusedError, match="delete was refused") as caught:
         client.delete_custom_workout(WORKOUT_ID)
     assert PLAN_NAME not in str(caught.value)
     client.close()

@@ -6,7 +6,7 @@
 
 `limit` is a hint: the server may return a different number of activities.
 
-A page after the last page raises `ResponseError`, not an empty list.
+A page after the last page raises `RequestRefusedError`, not an empty list.
 
 ```python
 page = client.list_activities()
@@ -54,7 +54,7 @@ Pages are requested as you read. An activity that appears twice is returned once
 
 Incomplete paging data raises `ResponseError`.
 
-If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
+If an activity is deleted while reading, a record can be skipped or the next request can raise `RequestRefusedError` or `ResponseError`. Start the read again in that case.
 
 To download new FIT files, keep them in one folder. The folder is the state: a file that is already there is skipped, and no request is sent for that activity. `since=None` reads every activity. A later run can pass a recent window.
 
@@ -62,7 +62,7 @@ To download new FIT files, keep them in one folder. The folder is the state: a f
 from datetime import datetime
 from pathlib import Path
 
-from mywhoosh_api_client import Client, ResponseError
+from mywhoosh_api_client import Client, RequestRefusedError, ResponseError
 
 
 def download_new_fits(client: Client, folder: Path, since: datetime | None) -> None:
@@ -75,7 +75,7 @@ def download_new_fits(client: Client, folder: Path, since: datetime | None) -> N
             continue
         try:
             payload = client.download_fit(activity)
-        except ResponseError as error:
+        except (RequestRefusedError, ResponseError) as error:
             print(activity.id, error)
             continue
         temporary = path.with_name(f".{activity.id}.fit.part")
@@ -90,7 +90,7 @@ folder = Path("fits")
 download_new_fits(client, folder, datetime.now(UTC) - timedelta(days=30))
 ```
 
-The call above looks at the last 30 days. An activity without `activity_file_id` is skipped: the file may appear later, and the next run checks again. If one file raises `ResponseError`, the recipe prints `activity.id` and the error, then continues. The next run tries that file again. Other errors are not caught. The bytes are written to a temporary file beside the destination and then renamed, so an interrupted run does not leave a truncated FIT that the next run would treat as downloaded.
+The call above looks at the last 30 days. An activity without `activity_file_id` is skipped: the file may appear later, and the next run checks again. If one file raises `RequestRefusedError` or `ResponseError`, the recipe prints `activity.id` and the error, then continues. The next run tries that file again. Other errors are not caught. The bytes are written to a temporary file beside the destination and then renamed, so an interrupted run does not leave a truncated FIT that the next run would treat as downloaded.
 
 A program with a database can store `Activity.id` and pass `since` with a margin. An activity uploaded late and older than `since` is not returned.
 
