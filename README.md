@@ -64,7 +64,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `list_favorite_workouts` | Returns favorite workouts | No |
 | `add_favorite_workout` | Adds one workout to favorites | Yes |
 | `remove_favorite_workout` | Removes one workout from favorites | Yes |
-| `list_routes` | Returns the free-ride route catalog | No |
+| `list_routes` | Returns the free-ride route catalog, including climbs and sprints | No |
 | `list_workouts` | Returns the ready-made workout catalog | No |
 | `list_custom_workouts` | Returns custom workouts | No |
 | `create_custom_workout` | Creates one custom workout | Yes |
