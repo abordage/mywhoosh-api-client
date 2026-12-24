@@ -51,6 +51,7 @@ from mywhoosh_api_client._custom_write import (
     existing_custom_ids,
     find_custom_record,
     next_custom_workout_id,
+    parse_custom_delete,
     parse_custom_write,
     require_custom_description,
     require_custom_steps,
@@ -742,7 +743,9 @@ class Client:
         """Delete one custom workout by id.
 
         The method does not read the list first. A missing workout is not an
-        error: the server accepts that delete.
+        error: the server accepts that delete. If the workout is used in a
+        plan, the server can refuse the delete with HTTP 200 and
+        ``error`` true. That refusal raises ``ResponseError``.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
@@ -765,7 +768,8 @@ class Client:
                 closed.
             WriteOutcomeUnknownError: The write was sent, but it is unknown
                 whether the server applied it.
-            ResponseError: The write was refused with body code 400-499.
+            ResponseError: The write was refused with body code 400-499, or
+                the delete was refused because the workout is used in a plan.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -1431,7 +1435,7 @@ class Client:
             path,
             json=None,
             base_url=COACHING_BASE_URL,
-            parser=_parse_custom_write,
+            parser=_parse_custom_delete,
         )
 
     def _read_fit(self, file_id: str) -> bytes:
@@ -1733,3 +1737,7 @@ def _parse_favorite_write(response: Response) -> None:
 
 def _parse_custom_write(response: Response) -> None:
     parse_custom_write(response.content)
+
+
+def _parse_custom_delete(response: Response) -> None:
+    parse_custom_delete(response.content)

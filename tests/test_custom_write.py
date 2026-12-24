@@ -13,6 +13,7 @@ import pytest
 from mywhoosh_api_client import (
     APIError,
     Client,
+    ResponseError,
     Session,
     WorkoutMessage,
     WorkoutNotFoundError,
@@ -278,6 +279,102 @@ def test_delete_custom_workout_does_not_read() -> None:
     client.delete_custom_workout(WORKOUT_ID)
     assert server.reads == 0
     assert server.deletes == [WORKOUT_ID]
+    client.close()
+    http_client.close()
+
+
+PLAN_NAME = "Secret training plan"
+
+
+def _delete_handler(body: dict[str, object]) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
+            return httpx.Response(200, json=body)
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    return handler
+
+
+def test_delete_error_true_with_data_is_response_error() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"error": True, "data": [PLAN_NAME], "message": PLAN_NAME})
+    )
+    with pytest.raises(ResponseError, match="delete was refused") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert PLAN_NAME not in str(caught.value)
+    assert not isinstance(caught.value, WriteOutcomeUnknownError)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_true_without_data_is_response_error() -> None:
+    client, http_client, _store = _client(_delete_handler({"error": True}))
+    with pytest.raises(ResponseError, match="delete was refused"):
+        client.delete_custom_workout(WORKOUT_ID)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_false_succeeds() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"status": True, "error": False, "message": "ok"})
+    )
+    client.delete_custom_workout(WORKOUT_ID)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_true_with_status_false_is_response_error() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"error": True, "status": False, "data": [PLAN_NAME]})
+    )
+    with pytest.raises(ResponseError, match="delete was refused") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert PLAN_NAME not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_true_with_code_500_is_response_error() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"error": True, "code": 500, "data": [PLAN_NAME]})
+    )
+    with pytest.raises(ResponseError, match="delete was refused") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert PLAN_NAME not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_true_with_body_401_relogs() -> None:
+    calls = {"login": 0, "delete": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == LOGIN_PATH:
+            calls["login"] += 1
+            return httpx.Response(
+                200,
+                json={"Success": True, "AccessToken": "fresh-token", "WhooshId": WHOOSH_ID},
+            )
+        if request.method == "DELETE" and "/custom-workout-upload/0/" in request.url.path:
+            calls["delete"] += 1
+            if calls["delete"] == 1:
+                return httpx.Response(
+                    200,
+                    json={"error": True, "code": 401, "data": [PLAN_NAME]},
+                )
+            return httpx.Response(200, json=_write_ok())
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    store = MemorySessionStore()
+    store.save(Session(device_id=DEVICE_ID, access_token=ACCESS, whoosh_id=WHOOSH_ID))
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = Client(
+        http_client=http_client, session_store=store, username=USERNAME, password=CALLER_VALUE
+    )
+    client.delete_custom_workout(WORKOUT_ID)
+    assert calls["login"] == 1
+    assert calls["delete"] == 2
     client.close()
     http_client.close()
 
