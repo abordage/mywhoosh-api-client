@@ -65,6 +65,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `add_favorite_workout` | Adds one workout to favorites | Yes |
 | `remove_favorite_workout` | Removes one workout from favorites | Yes |
 | `list_routes` | Returns the free-ride route catalog, including climbs and sprints | No |
+| `list_achievements` | Returns achievements with the account progress | No |
 | `list_workouts` | Returns the ready-made workout catalog | No |
 | `list_custom_workouts` | Returns custom workouts | No |
 | `create_custom_workout` | Creates one custom workout | Yes |
@@ -82,6 +83,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Calendar](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/calendar.md)
 - [Workouts](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/workouts.md)
 - [Routes](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/routes.md)
+- [Achievements](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/achievements.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
 
 ## Credits

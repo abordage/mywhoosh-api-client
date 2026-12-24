@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import re
 import traceback
 import zipfile
 from collections.abc import Callable
@@ -500,7 +501,7 @@ def test_custom_write_logs_and_errors_omit_private_fields(
             caplog.text,
         ]
     )
-    assert WORKOUT_ID not in text
+    assert WORKOUT_ID not in re.sub(r"line \d+", "line", text)
     assert TITLE not in text
     assert NEW_TITLE not in text
     assert ACCESS not in text

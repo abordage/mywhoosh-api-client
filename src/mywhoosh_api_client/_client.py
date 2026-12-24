@@ -13,6 +13,12 @@ from urllib.parse import quote
 
 import httpx
 
+from mywhoosh_api_client._achievements import (
+    CHALLENGES_PATH,
+    PROGRESS_PATH,
+    SPORT_TYPE,
+    parse_achievements,
+)
 from mywhoosh_api_client._activities import (
     ACTIVITIES_PATH,
     DOWNLOAD_PATH,
@@ -77,6 +83,7 @@ from mywhoosh_api_client._favorites import (
 from mywhoosh_api_client._file import download_file, download_fit_file
 from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
 from mywhoosh_api_client._models import (
+    Achievement,
     Activity,
     ActivityPage,
     CalendarEntry,
@@ -518,6 +525,35 @@ class Client:
         with self._lock:
             self._prepare()
             return self._with_reauth(self._read_routes)
+
+    def list_achievements(self) -> tuple[Achievement, ...]:
+        """Return achievements with the account progress.
+
+        Results keep the catalog order. The session must contain
+        ``whoosh_id``. ``completed`` is the server flag, not a comparison of
+        ``progress`` and ``goal``. ``progress`` is ``None`` when the server
+        sent no progress record. The library does not cache either response.
+        The catalog download is about 146 KB. Keep the result if you need it
+        more than once. The method sends two requests.
+
+        Returns:
+            Achievements with progress.
+
+        Raises:
+            AuthenticationError: The token or ``whoosh_id`` is missing, the
+                token was rejected, or automatic login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The achievement catalog or progress body could not
+                be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._prepare(whoosh_id=True)
+            return self._read_achievements()
 
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
@@ -1264,6 +1300,37 @@ class Client:
             retry=RetryPolicy.READ,
         )
         return parse_routes(response.content)
+
+    def _read_achievements(self) -> tuple[Achievement, ...]:
+        catalog: bytes | None = None
+
+        def operation() -> tuple[Achievement, ...]:
+            nonlocal catalog
+            if catalog is None:
+                catalog = self._read_achievement_catalog()
+            return parse_achievements(catalog, self._read_achievement_progress())
+
+        return self._with_reauth(operation)
+
+    def _read_achievement_catalog(self) -> bytes:
+        response = self._authorized_request(
+            "GET",
+            f"{CHALLENGES_PATH}?sportType={SPORT_TYPE}",
+            json=None,
+            retry=RetryPolicy.READ,
+        )
+        return response.content
+
+    def _read_achievement_progress(self) -> bytes:
+        _session, whoosh_id = self._session_with_whoosh_id()
+        query = f"UserId={quote(whoosh_id, safe='')}&sportType={SPORT_TYPE}"
+        response = self._authorized_request(
+            "GET",
+            f"{PROGRESS_PATH}?{query}",
+            json=None,
+            retry=RetryPolicy.READ,
+        )
+        return response.content
 
     def _read_workouts(self) -> tuple[Workout, ...]:
         response = self._authorized_request(

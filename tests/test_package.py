@@ -19,6 +19,8 @@ from mywhoosh_api_client import (
 
 PUBLIC = {
     "APIError",
+    "Achievement",
+    "AchievementCategory",
     "Activity",
     "ActivityPage",
     "AuthenticationError",
