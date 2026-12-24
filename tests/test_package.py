@@ -57,6 +57,9 @@ PUBLIC = {
     "WorkoutStep",
     "WorkoutStepType",
     "WriteOutcomeUnknownError",
+    "ZwoWorkout",
+    "format_zwo",
+    "parse_zwo",
     "__version__",
 }
 

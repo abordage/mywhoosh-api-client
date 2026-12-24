@@ -41,8 +41,10 @@ from mywhoosh_api_client._models import (
     WorkoutMessage,
     WorkoutStep,
     WorkoutStepType,
+    ZwoWorkout,
 )
 from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
+from mywhoosh_api_client._zwo import format_zwo, parse_zwo
 
 __all__ = [
     "APIError",
@@ -84,7 +86,10 @@ __all__ = [
     "WorkoutStep",
     "WorkoutStepType",
     "WriteOutcomeUnknownError",
+    "ZwoWorkout",
     "__version__",
+    "format_zwo",
+    "parse_zwo",
 ]
 
 __version__ = version("mywhoosh-api-client")

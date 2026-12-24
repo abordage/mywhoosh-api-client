@@ -14,7 +14,7 @@
 | `ResponseError` | A read body could not be parsed, a write was refused with body code 400-499, or `delete_custom_workout` was refused because the workout is used in a plan | Do not retry blindly. Fix the request if the server named a refusal. After a refused custom workout delete, remove the workout from the plan first |
 | `WriteOutcomeUnknownError` | A write was sent, but it is unknown whether the server applied it, or `delete_custom_workout` could not confirm that the workout is gone | See [Unknown write outcome](#unknown-write-outcome) |
 | `WorkoutNotFoundError` | `update_custom_workout` did not find the workout in the current list | Call `list_custom_workouts`. The write is not sent |
-| `ValueError` | A public argument is invalid | Fix the argument. The message names the argument and does not include the value |
+| `ValueError` | A public argument is invalid, or `parse_zwo` or `format_zwo` cannot convert the workout | Fix the argument or the file. The message names the argument or the element and does not include the value, title, description or message text |
 
 `DeviceTrustError` and `SessionBusyError` are subclasses of `AuthenticationError`. `RateLimitError` is a subclass of `APIError`. All of these except `ValueError` are subclasses of `MyWhooshError`.
 

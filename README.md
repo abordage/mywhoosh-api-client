@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
 
-Python client for a MyWhoosh account: activities, FIT files, profile, calendar, favorite workouts, the workout catalog and custom workouts.
+Python client for a MyWhoosh account: activities, FIT files, profile, calendar, favorite workouts, the workout catalog, custom workouts and ZWO files.
 
 This is an unofficial client. It is not affiliated with or endorsed by MyWhoosh, and MyWhoosh does not offer a public API, so it can stop working at any time.
 
@@ -83,6 +83,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Profile](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/profile.md)
 - [Calendar](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/calendar.md)
 - [Workouts](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/workouts.md)
+- [ZWO files](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/zwo.md)
 - [Routes](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/routes.md)
 - [Achievements](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/achievements.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
