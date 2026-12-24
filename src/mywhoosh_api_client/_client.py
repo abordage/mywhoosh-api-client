@@ -8,7 +8,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Self, TypeVar, overload
+from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
 
 import httpx
@@ -1083,7 +1083,7 @@ class Client:
             CALENDAR_CREATE_PATH,
             json=body,
             base_url=SERVICE_BASE_URL,
-            parser=parse_created_entry,
+            parser=_parse_created_entry,
         )
 
     def _delete_calendar_entry(self, path: str) -> None:
@@ -1093,7 +1093,7 @@ class Client:
             path,
             json=None,
             base_url=SERVICE_BASE_URL,
-            parser=parse_deleted_entry,
+            parser=_parse_deleted_entry,
             accept_error=missing_calendar_entry,
         )
 
@@ -1162,6 +1162,7 @@ class Client:
             PROFILE_PATH,
             json=body,
             rejected=frozenset({426}),
+            parser=_ignore_write_response,
         )
 
     def _read_favorites(self) -> tuple[FavoriteWorkout, ...]:
@@ -1232,7 +1233,7 @@ class Client:
                 )
             },
             base_url=FAVORITE_BASE_URL,
-            parser=parse_favorite_write,
+            parser=_parse_favorite_write,
         )
 
     def _confirm_favorite_write(
@@ -1316,7 +1317,7 @@ class Client:
             CUSTOM_WRITE_PATH,
             json=custom_write_body(workout),
             base_url=COACHING_BASE_URL,
-            parser=parse_custom_write,
+            parser=_parse_custom_write,
         )
 
     def _delete_custom_workout(self, path: str) -> None:
@@ -1326,7 +1327,7 @@ class Client:
             path,
             json=None,
             base_url=COACHING_BASE_URL,
-            parser=parse_custom_write,
+            parser=_parse_custom_write,
         )
 
     def _read_fit(self, file_id: str) -> bytes:
@@ -1434,7 +1435,6 @@ class Client:
         if token and not self._token_present():
             raise AuthenticationError("token is missing")
 
-    @overload
     def _write(
         self,
         operation: str,
@@ -1442,44 +1442,13 @@ class Client:
         url: str,
         *,
         json: object | None,
-        parser: None = None,
+        parser: Callable[[Response], _T],
         base_url: str = DEFAULT_BASE_URL,
         rejected: frozenset[int] = frozenset(),
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
         accept_error: Callable[[int, bytes], bool] | None = None,
-    ) -> None: ...
-
-    @overload
-    def _write(
-        self,
-        operation: str,
-        method: str,
-        url: str,
-        *,
-        json: object | None,
-        parser: Callable[[bytes], _T],
-        base_url: str = DEFAULT_BASE_URL,
-        rejected: frozenset[int] = frozenset(),
-        data: dict[str, str] | None = None,
-        files: dict[str, tuple[str, bytes, str]] | None = None,
-        accept_error: Callable[[int, bytes], bool] | None = None,
-    ) -> _T: ...
-
-    def _write(
-        self,
-        operation: str,
-        method: str,
-        url: str,
-        *,
-        json: object | None,
-        parser: Callable[[bytes], _T] | None = None,
-        base_url: str = DEFAULT_BASE_URL,
-        rejected: frozenset[int] = frozenset(),
-        data: dict[str, str] | None = None,
-        files: dict[str, tuple[str, bytes, str]] | None = None,
-        accept_error: Callable[[int, bytes], bool] | None = None,
-    ) -> _T | None:
+    ) -> _T:
         try:
             response = self._authorized_request(
                 method,
@@ -1492,11 +1461,7 @@ class Client:
                 files=files,
                 accept_error=accept_error,
             )
-            if parser is None:
-                return None
-            if accept_error is not None and accept_error(response.status_code, response.content):
-                return None
-            return parser(response.content)
+            return parser(response)
         except WriteOutcomeUnknownError as exc:
             raise WriteOutcomeUnknownError(f"{operation} outcome is unknown") from exc.__cause__
 
@@ -1642,3 +1607,25 @@ def _require_positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be an integer greater than or equal to 1")
     return value
+
+
+def _parse_created_entry(response: Response) -> CalendarEntry:
+    return parse_created_entry(response.content)
+
+
+def _parse_deleted_entry(response: Response) -> None:
+    if response.status_code == 404:
+        return
+    parse_deleted_entry(response.content)
+
+
+def _ignore_write_response(_response: Response) -> None:
+    return None
+
+
+def _parse_favorite_write(response: Response) -> None:
+    parse_favorite_write(response.content)
+
+
+def _parse_custom_write(response: Response) -> None:
+    parse_custom_write(response.content)
