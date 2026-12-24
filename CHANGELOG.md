@@ -5,6 +5,20 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.15.0 (2026-12-24)
+
+### Documentation
+
+- Add a recipe for downloading new FIT files
+  ([#66](https://github.com/abordage/mywhoosh-api-client/pull/66),
+  [`dad8f39`](https://github.com/abordage/mywhoosh-api-client/commit/dad8f397dc9966e2306bc9d1e2f607370090ff33))
+
+### Features
+
+- Add WriteOutcomeUnknownError ([#67](https://github.com/abordage/mywhoosh-api-client/pull/67),
+  [`f0ae863`](https://github.com/abordage/mywhoosh-api-client/commit/f0ae8636f519bf8e95b48084c388510b947e7cae))
+
+
 ## v0.14.0 (2026-12-23)
 
 ### Features
