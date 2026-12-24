@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import FavoriteWorkout
-from mywhoosh_api_client._payload import checked_envelope, json_object, optional_text
+from mywhoosh_api_client._payload import (
+    checked_envelope,
+    checked_write_envelope,
+    json_object,
+    optional_text,
+    write_json_object,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -40,7 +46,7 @@ def parse_favorite_items(content: bytes) -> tuple[dict[str, object], ...]:
 
 def parse_favorite_write(content: bytes) -> None:
     """Reject a failed favorite write envelope."""
-    checked_envelope(json_object(content, "favorite"), "favorite")
+    checked_write_envelope(write_json_object(content, "favorite"), "favorite")
 
 
 def favorite_upload_bytes(items: Sequence[Mapping[str, object]]) -> bytes:

@@ -6,7 +6,12 @@ import json
 import math
 from typing import TYPE_CHECKING
 
-from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
+from mywhoosh_api_client._errors import (
+    AuthenticationError,
+    ResponseError,
+    TokenRejectedError,
+    WriteOutcomeUnknownError,
+)
 
 if TYPE_CHECKING:
     from pydantic import ValidationError
@@ -67,6 +72,35 @@ def checked_envelope(payload: dict[str, object], kind: str) -> dict[str, object]
         raise ResponseError(f"{kind} response failed with code {code}")
     if code is not None and code != 200:
         raise ResponseError(f"{kind} response failed with code {code}")
+    return payload
+
+
+def write_json_object(content: bytes, kind: str) -> dict[str, object]:
+    """Parse a write response body or report that the write outcome is unknown."""
+    try:
+        return json_object(content, kind)
+    except ResponseError as exc:
+        raise WriteOutcomeUnknownError("write outcome is unknown") from exc
+
+
+def checked_write_envelope(payload: dict[str, object], kind: str) -> dict[str, object]:
+    """Reject a failed write envelope.
+
+    A body code 401 means the token was rejected. A body code 400-499 is an
+    explicit refusal. Any other failed or incomplete envelope leaves the
+    write outcome unknown.
+    """
+    code = int_code(payload)
+    if code == 401:
+        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
+    if code is not None and 400 <= code <= 499:
+        raise ResponseError(f"{kind} response failed with code {code}")
+    if payload.get("status") is False or (code is not None and code != 200):
+        if code is None:
+            cause = ResponseError(f"{kind} response failed")
+        else:
+            cause = ResponseError(f"{kind} response failed with code {code}")
+        raise WriteOutcomeUnknownError("write outcome is unknown") from cause
     return payload
 
 

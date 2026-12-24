@@ -18,6 +18,7 @@ from mywhoosh_api_client import (
     Session,
     TransportError,
     Workout,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._favorites import (
     FAVORITE_FILE_NAME,
@@ -351,7 +352,7 @@ def test_add_favorite_workout_does_not_retry_timeout() -> None:
     server = _Favorites()
     server.write_error = httpx.TimeoutException("timeout")
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(TransportError):
+    with pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout"):
         client.add_favorite_workout(_catalog())
     assert server.writes == 1
     client.close()
@@ -373,9 +374,10 @@ def test_add_favorite_workout_does_not_retry_server_error() -> None:
     server = _Favorites()
     server.write_status = 503
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(APIError) as caught:
+    with pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout") as caught:
         client.add_favorite_workout(_catalog())
-    assert caught.value.status_code == 503
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 503
     assert server.writes == 1
     client.close()
     http_client.close()
@@ -385,8 +387,9 @@ def test_add_favorite_workout_status_false_is_response_error() -> None:
     server = _Favorites()
     server.write_body = {"status": False, "code": 200, "data": {}}
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(ResponseError, match="favorite response failed"):
+    with pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout") as caught:
         client.add_favorite_workout(_catalog())
+    assert isinstance(caught.value.__cause__, ResponseError)
     client.close()
     http_client.close()
 
@@ -395,8 +398,9 @@ def test_add_favorite_workout_unconfirmed_ids_raise_response_error() -> None:
     server = _Favorites()
     server.confirm_items = [_item()]
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(ResponseError, match="favorite update was not confirmed"):
+    with pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout") as caught:
         client.add_favorite_workout(_catalog())
+    assert isinstance(caught.value.__cause__, ResponseError)
     client.close()
     http_client.close()
 
@@ -443,7 +447,7 @@ def test_favorite_write_logs_and_errors_omit_private_fields(
     client, http_client, _store = _client(server.handler)
     with (
         caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"),
-        pytest.raises(ResponseError, match="favorite update was not confirmed") as caught,
+        pytest.raises(WriteOutcomeUnknownError, match="add_favorite_workout") as caught,
     ):
         client.add_favorite_workout(_catalog())
     text = "".join(

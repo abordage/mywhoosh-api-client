@@ -14,6 +14,7 @@ from mywhoosh_api_client import (
     SessionStoreError,
     TransportError,
     WorkoutNotFoundError,
+    WriteOutcomeUnknownError,
 )
 
 PUBLIC = {
@@ -51,6 +52,7 @@ PUBLIC = {
     "WorkoutNotFoundError",
     "WorkoutStep",
     "WorkoutStepType",
+    "WriteOutcomeUnknownError",
     "__version__",
 }
 
@@ -91,3 +93,7 @@ def test_errors_share_one_base() -> None:
     assert issubclass(TransportError, MyWhooshError)
     assert issubclass(ResponseError, MyWhooshError)
     assert issubclass(WorkoutNotFoundError, MyWhooshError)
+    assert issubclass(WriteOutcomeUnknownError, MyWhooshError)
+    assert not issubclass(WriteOutcomeUnknownError, TransportError)
+    assert not issubclass(WriteOutcomeUnknownError, APIError)
+    assert not issubclass(WriteOutcomeUnknownError, ResponseError)

@@ -13,11 +13,11 @@ from mywhoosh_api_client import (
     APIError,
     Client,
     Session,
-    TransportError,
     WorkoutMessage,
     WorkoutNotFoundError,
     WorkoutStep,
     WorkoutStepType,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._custom import CUSTOM_PATH, parse_custom_archive
 from mywhoosh_api_client._custom_write import (
@@ -318,7 +318,7 @@ def test_create_does_not_retry_after_timeout(monkeypatch: pytest.MonkeyPatch) ->
     server = _Server(records=[])
     server.write_error = httpx.TimeoutException("slow")
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(TransportError):
+    with pytest.raises(WriteOutcomeUnknownError, match="create_custom_workout"):
         client.create_custom_workout(title=TITLE, steps=_steps())
     assert server.posts == []
     client.close()
@@ -330,9 +330,10 @@ def test_create_5xx_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _Server(records=[])
     server.write_status = 500
     client, http_client, _store = _client(server.handler)
-    with pytest.raises(APIError) as caught:
+    with pytest.raises(WriteOutcomeUnknownError, match="create_custom_workout") as caught:
         client.create_custom_workout(title=TITLE, steps=_steps())
-    assert caught.value.status_code == 500
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 500
     client.close()
     http_client.close()
 

@@ -51,6 +51,10 @@ class ResponseError(MyWhooshError):
     """The server returned a response that could not be parsed."""
 
 
+class WriteOutcomeUnknownError(MyWhooshError):
+    """A write was sent, but it is unknown whether the server applied it."""
+
+
 class WorkoutNotFoundError(MyWhooshError):
     """The custom workout is not in the current list."""
 

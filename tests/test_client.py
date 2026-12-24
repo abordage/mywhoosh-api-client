@@ -9,7 +9,13 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from mywhoosh_api_client import APIError, Client, RateLimitError, TransportError
+from mywhoosh_api_client import (
+    APIError,
+    Client,
+    RateLimitError,
+    TransportError,
+    WriteOutcomeUnknownError,
+)
 from mywhoosh_api_client._client import Response
 from mywhoosh_api_client._transport import RetryPolicy, _relative_url
 
@@ -361,7 +367,7 @@ def test_cumulative_wait_over_limit_raises(monkeypatch: pytest.MonkeyPatch) -> N
     [
         (RetryPolicy.READ, 2),
         (RetryPolicy.RATE_LIMIT_ONLY, 1),
-        (RetryPolicy.NEVER, 1),
+        (RetryPolicy.WRITE, 1),
     ],
 )
 def test_503_retry_depends_on_policy(
@@ -385,6 +391,13 @@ def test_503_retry_depends_on_policy(
             assert response.status_code == 200
             assert calls["count"] == 2
             assert sleeps == [0.5]
+        elif policy is RetryPolicy.WRITE:
+            with pytest.raises(WriteOutcomeUnknownError) as unknown:
+                _call(client, "POST", "/read", policy)
+            assert isinstance(unknown.value.__cause__, APIError)
+            assert unknown.value.__cause__.status_code == 503
+            assert calls["count"] == attempts
+            assert sleeps == []
         else:
             with pytest.raises(APIError) as caught:
                 _call(client, "POST", "/read", policy)
@@ -410,7 +423,7 @@ def test_read_policy_retries_connection_error(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize("failure", ["429", "timeout", "drop"])
-def test_never_policy_sends_once(failure: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_write_policy_sends_once(failure: str, monkeypatch: pytest.MonkeyPatch) -> None:
     sleeps: list[float] = []
     calls = {"count": 0}
     monkeypatch.setattr("mywhoosh_api_client._transport._sleep", sleeps.append)
@@ -423,9 +436,14 @@ def test_never_policy_sends_once(failure: str, monkeypatch: pytest.MonkeyPatch) 
             raise httpx.ReadTimeout("slow")
         raise httpx.ConnectError("down")
 
-    error = RateLimitError if failure == "429" else TransportError
+    if failure == "429":
+        error: type[BaseException] = RateLimitError
+    elif failure == "timeout":
+        error = WriteOutcomeUnknownError
+    else:
+        error = TransportError
     with _client(handler) as client, pytest.raises(error):
-        client._request("PUT", "/item", retry=RetryPolicy.NEVER)
+        client._request("PUT", "/item", retry=RetryPolicy.WRITE)
     assert calls["count"] == 1
     assert sleeps == []
 

@@ -13,6 +13,7 @@ from mywhoosh_api_client import (
     ResponseError,
     Session,
     TransportError,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._login import LOGIN_PATH
 from mywhoosh_api_client._profile import PROFILE_PATH, PROFILE_WRITE_ACTION
@@ -366,7 +367,7 @@ def test_put_errors_are_not_retried(status: int, monkeypatch: pytest.MonkeyPatch
         username=USERNAME,
         password=CALLER_VALUE,
     ) as (client, _store):
-        error: type[BaseException] = RateLimitError if status == 429 else APIError
+        error: type[BaseException] = RateLimitError if status == 429 else WriteOutcomeUnknownError
         with pytest.raises(error):
             client.update_profile(ftp_watts=241.0)
         assert len(puts) == 1
@@ -388,10 +389,15 @@ def test_put_transport_failure_is_not_retried(
         raise httpx.ConnectError("down")
 
     with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
-        with pytest.raises(TransportError, match="outcome is unknown") as caught:
-            client.update_profile(weight_kg=71.0)
-        _assert_clean_error(caught)
-        assert "read the profile again" in str(caught.value)
+        if failure == "timeout":
+            with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as unknown:
+                client.update_profile(weight_kg=71.0)
+            _assert_clean_chain(unknown)
+            assert isinstance(unknown.value.__cause__, TransportError)
+        else:
+            with pytest.raises(TransportError, match="connection failed") as dropped:
+                client.update_profile(weight_kg=71.0)
+            _assert_clean_error(dropped)
         assert len(puts) == 1
 
 
@@ -483,11 +489,10 @@ def test_confirm_read_failure_after_put_stays_response_error() -> None:
         return _json_response(state)
 
     with _client(handler) as (client, _store):
-        with pytest.raises(
-            ResponseError, match="profile update was sent but not confirmed"
-        ) as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(ftp_watts=241.0)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
+        assert isinstance(caught.value.__cause__, AuthenticationError)
         assert calls == {"read": 2, "put": 1}
 
 
@@ -529,9 +534,9 @@ def test_second_put_timeout_after_reauth_leaves_outcome_unknown() -> None:
         return _json_response(state)
 
     with _logged_in_client(handler) as client:
-        with pytest.raises(TransportError, match="outcome is unknown") as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(ftp_watts=241.0)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
         assert calls == {"login": 2, "put": 2}
 
 
@@ -600,11 +605,9 @@ def test_confirm_reauth_without_saved_session_says_write_was_sent() -> None:
         return _json_response(state)
 
     with _logged_in_client(handler, store=_StickyStore()) as client:
-        with pytest.raises(
-            ResponseError, match="profile update was sent but not confirmed"
-        ) as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(ftp_watts=241.0)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
         assert calls["put"] == 1
         assert calls["login"] == 2
 
@@ -688,11 +691,11 @@ def test_ignored_write_is_not_confirmed() -> None:
         return httpx.Response(200, content=b"")
 
     with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
-        with pytest.raises(
-            ResponseError, match="profile update was not confirmed: ftp_watts"
-        ) as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(ftp_watts=241.0)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
+        assert isinstance(caught.value.__cause__, ResponseError)
+        assert "ftp_watts" in str(caught.value.__cause__)
         assert len(puts) == 1
 
 
@@ -712,11 +715,11 @@ def test_rounded_write_is_not_confirmed() -> None:
         return httpx.Response(200, content=b"")
 
     with _client(_serve(state, puts=puts, reads=reads, on_put=on_put)) as (client, _store):
-        with pytest.raises(
-            ResponseError, match="profile update was not confirmed: weight_kg"
-        ) as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(weight_kg=71.4)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
+        assert isinstance(caught.value.__cause__, ResponseError)
+        assert "weight_kg" in str(caught.value.__cause__)
 
 
 def test_failed_confirm_read_says_write_was_sent() -> None:
@@ -728,11 +731,10 @@ def test_failed_confirm_read_says_write_was_sent() -> None:
         return httpx.Response(500)
 
     with _client(_serve(state, puts=puts, reads=reads, confirm=confirm)) as (client, _store):
-        with pytest.raises(
-            ResponseError, match="profile update was sent but not confirmed"
-        ) as caught:
+        with pytest.raises(WriteOutcomeUnknownError, match="update_profile") as caught:
             client.update_profile(height_cm=179.0)
-        _assert_clean_error(caught)
+        _assert_clean_chain(caught)
+        assert isinstance(caught.value.__cause__, APIError)
         assert len(puts) == 1
 
 

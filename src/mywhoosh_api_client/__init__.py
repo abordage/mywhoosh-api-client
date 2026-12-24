@@ -14,6 +14,7 @@ from mywhoosh_api_client._errors import (
     SessionStoreError,
     TransportError,
     WorkoutNotFoundError,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._models import (
     Activity,
@@ -74,6 +75,7 @@ __all__ = [
     "WorkoutNotFoundError",
     "WorkoutStep",
     "WorkoutStepType",
+    "WriteOutcomeUnknownError",
     "__version__",
 ]
 

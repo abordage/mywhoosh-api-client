@@ -77,17 +77,32 @@ for entry in client.list_calendar(start, end):
     break
 ```
 
-The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. After an unknown outcome, read the calendar before calling `schedule_workout` again.
+The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. Read the calendar before calling `schedule_workout` again.
+
+```python
+from datetime import UTC, datetime
+
+from mywhoosh_api_client import WriteOutcomeUnknownError
+
+start = datetime(2026, 12, 24, tzinfo=UTC)
+end = datetime(2026, 12, 25, tzinfo=UTC)
+workout = next(item for item in client.list_workouts() if item.title == "Endurance")
+try:
+    client.schedule_workout(workout, start)
+except WriteOutcomeUnknownError:
+    for entry in client.list_calendar(start, end):
+        print(entry.id, entry.title)
+```
 
 ## Delete
 
 `delete_calendar_entry` deletes one entry by id. It does not check the entry state. It deletes a completed entry if the server allows it.
 
-Deleting an entry that is already gone is not an error. After an unknown outcome, call `delete_calendar_entry` again with the same id.
+Deleting an entry that is already gone is not an error. After `WriteOutcomeUnknownError`, call `delete_calendar_entry` again with the same id.
 
 HTTP 404 that does not report a missing entry raises `APIError`.
 
-The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response.
+The write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`.
 
 `httpx` writes the request address at INFO, including the entry id in a delete path. See [Activities and FIT](activities.md) for the logger setting.
 
