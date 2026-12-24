@@ -502,9 +502,10 @@ class CustomWorkout(_Model):
 class ZwoWorkout(_Model):
     """One workout read from a ZWO file.
 
-    ``duration``, ``tss`` and ``intensity_factor`` are computed from ``steps``
-    with the same calculation as ``create_custom_workout``. Only the number of
-    steps is shown in ``repr``.
+    ``duration`` is the sum of step durations. ``tss`` and
+    ``intensity_factor`` are computed from ``steps`` with the same calculation
+    as ``create_custom_workout``. Only the number of steps is shown in
+    ``repr``.
     """
 
     title: str = Field(min_length=1, repr=False)
@@ -514,18 +515,25 @@ class ZwoWorkout(_Model):
     @property
     def duration(self) -> timedelta:
         """Return the total step duration."""
-        total, _intensity, _tss = _zwo_metrics(self.steps)
-        return timedelta(seconds=total)
+        return sum((step.duration for step in self.steps), timedelta())
 
     @property
     def tss(self) -> float:
-        """Return the training stress score computed from ``steps``."""
+        """Return the training stress score computed from ``steps``.
+
+        Raises:
+            ValueError: Step power is too large.
+        """
         _total, _intensity, tss = _zwo_metrics(self.steps)
         return float(tss)
 
     @property
     def intensity_factor(self) -> float:
-        """Return the intensity factor computed from ``steps``."""
+        """Return the intensity factor computed from ``steps``.
+
+        Raises:
+            ValueError: Step power is too large.
+        """
         _total, intensity, _tss = _zwo_metrics(self.steps)
         return intensity
 

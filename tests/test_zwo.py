@@ -161,6 +161,29 @@ def test_metrics_follow_copied_steps() -> None:
     assert copied.intensity_factor == original.intensity_factor
 
 
+def test_duration_sums_fractional_step_lengths() -> None:
+    workout = ZwoWorkout(
+        title=TITLE,
+        steps=(
+            WorkoutStep.steady(timedelta(seconds=1.5), power=0.8),
+            WorkoutStep.steady(timedelta(seconds=1.5), power=0.8),
+        ),
+    )
+    assert workout.duration == timedelta(seconds=3)
+
+
+def test_duration_does_not_use_step_power() -> None:
+    workout = ZwoWorkout(
+        title=TITLE,
+        steps=(WorkoutStep.steady(timedelta(seconds=60), power=1e80),),
+    )
+    assert workout.duration == timedelta(seconds=60)
+    with pytest.raises(ValueError, match="steps power is too large"):
+        _ = workout.tss
+    with pytest.raises(ValueError, match="steps power is too large"):
+        _ = workout.intensity_factor
+
+
 def test_format_zwo_roundtrip_keeps_contract_fields() -> None:
     original = ZwoWorkout(
         title=TITLE,
