@@ -5,6 +5,27 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.17.0 (2026-12-24)
+
+### Bug Fixes
+
+- Confirm custom workout deletion ([#75](https://github.com/abordage/mywhoosh-api-client/pull/75),
+  [`ad9bcd2`](https://github.com/abordage/mywhoosh-api-client/commit/ad9bcd22ed3630d45f81215ca1d2bf3deea3aa19))
+
+- Report a refused custom workout delete
+  ([#72](https://github.com/abordage/mywhoosh-api-client/pull/72),
+  [`4bb6a6b`](https://github.com/abordage/mywhoosh-api-client/commit/4bb6a6b1c970eeba87cf9f4a2c49492da48f50f8))
+
+### Features
+
+- Add free custom workout slots ([#73](https://github.com/abordage/mywhoosh-api-client/pull/73),
+  [`f9cbfad`](https://github.com/abordage/mywhoosh-api-client/commit/f9cbfadf7d57466a79d757047ca0f976a5da4a44))
+
+- Read custom workouts without the archive
+  ([#74](https://github.com/abordage/mywhoosh-api-client/pull/74),
+  [`c7d5d38`](https://github.com/abordage/mywhoosh-api-client/commit/c7d5d38964fbf98ebdd27340ed28c89665960405))
+
+
 ## v0.16.0 (2026-12-24)
 
 ### Features
