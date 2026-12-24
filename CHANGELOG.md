@@ -5,6 +5,14 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.19.0 (2026-12-24)
+
+### Features
+
+- Add activity summary ([#79](https://github.com/abordage/mywhoosh-api-client/pull/79),
+  [`621a171`](https://github.com/abordage/mywhoosh-api-client/commit/621a1715e6ba1dcd8b2211b3c5c0ae41ab754f59))
+
+
 ## v0.18.0 (2026-12-24)
 
 ### Features
