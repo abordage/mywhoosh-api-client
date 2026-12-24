@@ -37,6 +37,15 @@ class RouteSegmentType(StrEnum):
     UNKNOWN = "unknown"
 
 
+class AchievementCategory(StrEnum):
+    """Achievement category: general, world, arcade, or unknown."""
+
+    GENERAL = "general"
+    WORLD = "world"
+    ARCADE = "arcade"
+    UNKNOWN = "unknown"
+
+
 _ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
 
 
@@ -222,6 +231,25 @@ class Route(BaseModel):
     description: str | None = Field(default=None, repr=False)
     available_for_free_ride: bool = Field(repr=False)
     segments: tuple[RouteSegment, ...] = Field(default=(), repr=False)
+
+
+class Achievement(BaseModel):
+    """One achievement. ``goal`` and ``progress`` use the unit named in ``description``.
+
+    ``id``, ``name`` and ``category`` are shown in ``repr``. Progress and
+    completion are omitted from ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    description: str | None = Field(default=None, repr=False)
+    category: AchievementCategory
+    goal: float = Field(repr=False)
+    progress: float | None = Field(default=None, repr=False)
+    completed: bool = Field(repr=False)
+    route_id: str | None = Field(default=None, repr=False)
 
 
 class FavoriteWorkout(BaseModel):

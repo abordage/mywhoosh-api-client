@@ -17,6 +17,8 @@ from mywhoosh_api_client._errors import (
     WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._models import (
+    Achievement,
+    AchievementCategory,
     Activity,
     ActivityPage,
     BestPower,
@@ -44,6 +46,8 @@ from mywhoosh_api_client._session import FileSessionStore, Session, SessionStore
 
 __all__ = [
     "APIError",
+    "Achievement",
+    "AchievementCategory",
     "Activity",
     "ActivityPage",
     "AuthenticationError",
