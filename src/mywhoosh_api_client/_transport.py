@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from mywhoosh_api_client._errors import APIError, RateLimitError, TransportError
+from mywhoosh_api_client._errors import (
+    APIError,
+    RateLimitError,
+    TransportError,
+    WriteOutcomeUnknownError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,7 +44,15 @@ class RetryPolicy(StrEnum):
 
     READ = "read"
     RATE_LIMIT_ONLY = "rate_limit_only"
-    NEVER = "never"
+    WRITE = "write"
+
+
+_WRITE_NOT_SENT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+)
 
 
 _UA_PART = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
@@ -138,7 +151,7 @@ def send(
     """Send one logical request, retrying only when the policy allows it."""
     method = method.upper()
     retry_unavailable = retry is RetryPolicy.READ
-    attempts = 1 if retry is RetryPolicy.NEVER else MAX_ATTEMPTS
+    attempts = 1 if retry is RetryPolicy.WRITE else MAX_ATTEMPTS
     target = _relative_url(base_url, url)
     request_headers = dict(headers)
     request_headers["User-Agent"] = _user_agent(user_agent_prefix)
@@ -150,6 +163,7 @@ def send(
         failure = "request failed"
         retry_after: float | None = None
         retryable = False
+        write_unknown: TransportError | None = None
         try:
             response = http.request(
                 method,
@@ -161,20 +175,20 @@ def send(
                 timeout=timeout,
                 follow_redirects=False,
             )
-        except httpx.TimeoutException as exc:
-            logger.debug("request failed: %s", type(exc).__name__)
-            failure = "request timed out"
-            retryable = retry_unavailable
-        except httpx.TransportError as exc:
-            logger.debug("request failed: %s", type(exc).__name__)
-            failure = "connection failed"
-            retryable = retry_unavailable
         except httpx.HTTPError as exc:
             logger.debug("request failed: %s", type(exc).__name__)
+            if isinstance(exc, httpx.TimeoutException):
+                failure = "request timed out"
+            elif isinstance(exc, httpx.TransportError):
+                failure = "connection failed"
+            if retry is RetryPolicy.WRITE and not isinstance(exc, _WRITE_NOT_SENT):
+                write_unknown = TransportError(failure)
+            elif isinstance(exc, httpx.TimeoutException | httpx.TransportError):
+                retryable = retry_unavailable
         else:
             logger.debug("response %s %s status %s", method, path, response.status_code)
             retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-            retryable = retry is not RetryPolicy.NEVER and (
+            retryable = retry is not RetryPolicy.WRITE and (
                 response.status_code == 429 or (response.status_code == 503 and retry_unavailable)
             )
             if not (retryable and attempt < attempts):
@@ -189,11 +203,16 @@ def send(
                         response.status_code, response.content
                     ):
                         return response
-                    raise APIError(
+                    error = APIError(
                         f"request failed with status {response.status_code}",
                         status_code=response.status_code,
                     )
+                    if retry is RetryPolicy.WRITE and response.status_code >= 500:
+                        raise WriteOutcomeUnknownError("write outcome is unknown") from error
+                    raise error
                 return response
+        if write_unknown is not None:
+            raise WriteOutcomeUnknownError("write outcome is unknown") from write_unknown
         if retryable and attempt < attempts:
             delay = retry_after if retry_after is not None else _backoff(attempt)
             if waited + delay > MAX_RETRY_WAIT_SECONDS:

@@ -20,7 +20,7 @@ The request address contains `whoosh_id`. The library log does not write that ad
 
 `add_favorite_workout` adds one catalog workout to favorites. Pass the catalog `Workout`. `remove_favorite_workout` removes one workout by id. Both return the list read back from the server. The workout id must be a decimal number without leading zeros and at most 19 digits.
 
-The server stores the favorite list as a whole. A change made in the official app between the read and the write is lost. Close the app before calling these methods. After `TransportError` or a 5xx `APIError` the outcome is unknown: call `list_favorite_workouts`.
+The server stores the favorite list as a whole. A change made in the official app between the read and the write is lost. Close the app before calling these methods. If the write was sent and it is unknown whether the server applied it, or the confirming read failed or returned another list, the method raises `WriteOutcomeUnknownError`. Call the same method again with the same arguments.
 
 ```python
 workout = next(item for item in client.list_workouts() if item.id == "42")
@@ -190,4 +190,4 @@ client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 client.delete_custom_workout(workout.id)
 ```
 
-After `TransportError`, a 5xx `APIError` or a `ResponseError` from the write the outcome is unknown: call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout.
+If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments. Right after a write, `update_custom_workout` can still raise `WorkoutNotFoundError` until the list is rebuilt.

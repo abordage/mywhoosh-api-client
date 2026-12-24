@@ -6,7 +6,6 @@ import math
 import threading
 import time
 import uuid
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Self, TypeVar
@@ -61,6 +60,7 @@ from mywhoosh_api_client._errors import (
     TokenRejectedError,
     TransportError,
     WorkoutNotFoundError,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._favorites import (
     FAVORITE_FILE_NAME,
@@ -399,8 +399,9 @@ class Client:
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, the whole operation is sent once more
         after a rejected token, starting from the read, so an outdated list
-        is not written. After ``TransportError`` or a 5xx ``APIError`` the
-        outcome is unknown: call ``list_favorite_workouts``.
+        is not written. If the write was sent and it is unknown whether the
+        server applied it, or the confirming read failed, the method raises
+        ``WriteOutcomeUnknownError``.
 
         Args:
             workout: Catalog workout to add.
@@ -419,10 +420,12 @@ class Client:
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The favorite body could not be parsed, or the
-                update was not confirmed.
+            TransportError: A read timed out or dropped, the write request
+                was not sent, or the client is closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: A favorite read body could not be parsed, or the
+                write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         if not isinstance(workout, Workout):
@@ -433,7 +436,10 @@ class Client:
         _require_title(title)
         with self._lock:
             self._prepare(whoosh_id=True)
-            return self._with_reauth(lambda: self._add_favorite_workout(workout_id, title))
+            return self._finish_favorite_write(
+                "add_favorite_workout",
+                lambda: self._write_favorite_add(workout_id, title),
+            )
 
     def remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
         """Remove one workout from favorites and return the list read back from the server.
@@ -452,8 +458,9 @@ class Client:
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, the whole operation is sent once more
         after a rejected token, starting from the read, so an outdated list
-        is not written. After ``TransportError`` or a 5xx ``APIError`` the
-        outcome is unknown: call ``list_favorite_workouts``.
+        is not written. If the write was sent and it is unknown whether the
+        server applied it, or the confirming read failed, the method raises
+        ``WriteOutcomeUnknownError``.
 
         Args:
             workout_id: Workout identifier of the favorite to remove.
@@ -470,16 +477,21 @@ class Client:
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The favorite body could not be parsed, or the
-                update was not confirmed.
+            TransportError: A read timed out or dropped, the write request
+                was not sent, or the client is closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: A favorite read body could not be parsed, or the
+                write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
         with self._lock:
             self._prepare(whoosh_id=True)
-            return self._with_reauth(lambda: self._remove_favorite_workout(workout_id))
+            return self._finish_favorite_write(
+                "remove_favorite_workout",
+                lambda: self._write_favorite_remove(workout_id),
+            )
 
     def list_routes(self) -> tuple[Route, ...]:
         """Return free-ride routes from the catalog.
@@ -550,11 +562,10 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, using the same identifier. After
-        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
-        the write the outcome is unknown: call ``list_custom_workouts``
-        after a few seconds. A blind retry of ``create_custom_workout``
-        creates a second workout.
+        after a rejected token, using the same identifier. If the write was
+        sent and it is unknown whether the server applied it, the method
+        raises ``WriteOutcomeUnknownError``. A blind retry of
+        ``create_custom_workout`` creates a second workout.
 
         Args:
             title: Workout title.
@@ -571,10 +582,12 @@ class Client:
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The custom workout body or the ZIP archive could
-                not be parsed.
+            TransportError: A read timed out or dropped, the write request
+                was not sent, or the client is closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: A custom workout read body or ZIP archive could
+                not be parsed, or the write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         require_custom_title(title)
@@ -601,7 +614,7 @@ class Client:
                     steps=checked_steps,
                 )
                 sent = sent_custom_workout(workout)
-                self._write_custom_workout(workout)
+                self._write_custom_workout("create_custom_workout", workout)
                 return sent
 
             return self._with_reauth(operation)
@@ -631,10 +644,9 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, starting from the read. After
-        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
-        the write the outcome is unknown: call ``list_custom_workouts``
-        after a few seconds.
+        after a rejected token, starting from the read. If the write was
+        sent and it is unknown whether the server applied it, the method
+        raises ``WriteOutcomeUnknownError``.
 
         Args:
             workout_id: Custom workout identifier.
@@ -654,10 +666,12 @@ class Client:
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The custom workout body or the ZIP archive could
-                not be parsed.
+            TransportError: A read timed out or dropped, the write request
+                was not sent, or the client is closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: A custom workout read body or ZIP archive could
+                not be parsed, or the write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -681,7 +695,7 @@ class Client:
                     steps=checked_steps,
                 )
                 sent = sent_custom_workout(workout)
-                self._write_custom_workout(workout)
+                self._write_custom_workout("update_custom_workout", workout)
                 return sent
 
             return self._with_reauth(operation)
@@ -695,10 +709,9 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. After
-        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` from
-        the write the outcome is unknown: call ``list_custom_workouts``
-        after a few seconds.
+        token, because the server did not apply the first one. If the write
+        was sent and it is unknown whether the server applied it, the method
+        raises ``WriteOutcomeUnknownError``.
 
         Args:
             workout_id: Custom workout identifier.
@@ -710,9 +723,11 @@ class Client:
                 automatic login failed.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The delete body could not be parsed.
+            TransportError: The write request was not sent, or the client is
+                closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         _require_workout_id(workout_id)
@@ -765,10 +780,9 @@ class Client:
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. After
-        ``TransportError``, a 5xx ``APIError`` or a ``ResponseError`` that
-        says the entry may have been created, the outcome is unknown: call
-        ``list_calendar`` before retrying.
+        token, because the server did not apply the first one. If the write
+        was sent and it is unknown whether the server applied it, the method
+        raises ``WriteOutcomeUnknownError``.
 
         Args:
             workout: Catalog workout, custom workout or calendar workout entry.
@@ -783,9 +797,11 @@ class Client:
                 automatic login failed.
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The create body could not be parsed.
+            TransportError: The write request was not sent, or the client is
+                closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         start_epoch = _calendar_epoch("start", start)
@@ -799,17 +815,17 @@ class Client:
 
         The method deletes the entry with that id, including a completed
         entry if the server allows it. It does not check the entry state.
-        Deleting an entry that is already gone is not an error. After an
-        unknown outcome, call ``delete_calendar_entry`` again with the same
-        id. HTTP 404 that does not report a missing entry raises
-        ``APIError``.
+        Deleting an entry that is already gone is not an error. After
+        ``WriteOutcomeUnknownError``, call ``delete_calendar_entry`` again
+        with the same id. HTTP 404 that does not report a missing entry
+        raises ``APIError``.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. After
-        ``TransportError`` or a 5xx ``APIError`` the outcome is unknown:
-        call ``list_calendar`` before retrying.
+        token, because the server did not apply the first one. If the write
+        was sent and it is unknown whether the server applied it, the method
+        raises ``WriteOutcomeUnknownError``.
 
         Args:
             entry_id: Calendar entry identifier.
@@ -821,9 +837,11 @@ class Client:
             RateLimitError: HTTP 429 on the write.
             APIError: The server returned another unsuccessful HTTP status,
                 including HTTP 404 that does not mean the entry is missing.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The delete body could not be parsed.
+            TransportError: The write request was not sent, or the client is
+                closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: The write was refused with body code 400-499.
             SessionStoreError: The session could not be read or written.
         """
         path = calendar_entry_path(entry_id)
@@ -912,11 +930,9 @@ class Client:
         An update is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. After
-        ``TransportError`` or a 5xx ``APIError`` it may or may not have been
-        applied: call ``get_profile()`` to check. A rejected token raises
-        ``AuthenticationError``. A failed confirming read raises
-        ``ResponseError``.
+        token, because the server did not apply the first one. If the write
+        was sent and it is unknown whether the server applied it, or the
+        confirming read failed, the method raises ``WriteOutcomeUnknownError``.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.
@@ -934,10 +950,11 @@ class Client:
             RateLimitError: HTTP 429 on the write, or the retry limit was
                 reached on a read.
             APIError: The server returned another unsuccessful HTTP status.
-            TransportError: The request timed out, the connection dropped, or
-                the client is closed.
-            ResponseError: The profile could not be parsed, or the update was
-                not confirmed.
+            TransportError: A read timed out or dropped, the write request
+                was not sent, or the client is closed.
+            WriteOutcomeUnknownError: The write was sent, but it is unknown
+                whether the server applied it.
+            ResponseError: A profile read body could not be parsed.
             SessionStoreError: The session could not be read or written.
         """
         changes = ProfileChanges(ftp_watts=ftp_watts, weight_kg=weight_kg, height_cm=height_cm)
@@ -1060,27 +1077,25 @@ class Client:
         return parse_calendar(response.content)
 
     def _create_calendar_entry(self, body: dict[str, object]) -> CalendarEntry:
-        response = self._authorized_request(
+        return self._write(
+            "schedule_workout",
             "POST",
             CALENDAR_CREATE_PATH,
             json=body,
             base_url=SERVICE_BASE_URL,
-            retry=RetryPolicy.NEVER,
+            parser=_parse_created_entry,
         )
-        return parse_created_entry(response.content)
 
     def _delete_calendar_entry(self, path: str) -> None:
-        response = self._authorized_request(
+        self._write(
+            "delete_calendar_entry",
             "DELETE",
             path,
             json=None,
             base_url=SERVICE_BASE_URL,
-            retry=RetryPolicy.NEVER,
+            parser=_parse_deleted_entry,
             accept_error=missing_calendar_entry,
         )
-        if response.status_code == 404:
-            return
-        parse_deleted_entry(response.content)
 
     def _read_activities(self, page: int, limit: int) -> ActivityPage:
         response = self._authorized_request(
@@ -1120,14 +1135,15 @@ class Client:
             return current
         player_data = player_data_text(payload, changes)
         self._with_reauth(lambda: self._write_profile(player_data))
-        confirmed: Profile | None = None
-        with suppress(MyWhooshError):
+        try:
             confirmed = self._with_reauth(self._read_profile)
-        if confirmed is None:
-            raise ResponseError("profile update was sent but not confirmed")
+        except MyWhooshError as exc:
+            raise WriteOutcomeUnknownError("update_profile outcome is unknown") from exc
         mismatch = changes.mismatch(confirmed)
         if mismatch is not None:
-            raise ResponseError(f"profile update was not confirmed: {mismatch}")
+            raise WriteOutcomeUnknownError("update_profile outcome is unknown") from ResponseError(
+                f"profile update was not confirmed: {mismatch}"
+            )
         return confirmed
 
     def _write_profile(self, player_data: str) -> None:
@@ -1140,18 +1156,14 @@ class Client:
             "Authorization": "",
             "PlayerData": player_data,
         }
-        sent = False
-        with suppress(TransportError):
-            self._authorized_request(
-                "PUT",
-                PROFILE_PATH,
-                json=body,
-                retry=RetryPolicy.NEVER,
-                rejected=frozenset({426}),
-            )
-            sent = True
-        if not sent:
-            raise TransportError("profile update outcome is unknown; read the profile again")
+        self._write(
+            "update_profile",
+            "PUT",
+            PROFILE_PATH,
+            json=body,
+            rejected=frozenset({426}),
+            parser=_ignore_write_response,
+        )
 
     def _read_favorites(self) -> tuple[FavoriteWorkout, ...]:
         return favorites_from_items(self._read_favorite_items())
@@ -1168,29 +1180,47 @@ class Client:
         )
         return parse_favorite_items(response.content)
 
-    def _add_favorite_workout(
+    def _write_favorite_add(
         self,
         workout_id: str,
         title: str,
-    ) -> tuple[FavoriteWorkout, ...]:
+    ) -> tuple[tuple[dict[str, object], ...], bool]:
         items = self._read_favorite_items()
         if any(favorite_item_id(item) == workout_id for item in items):
-            return favorites_from_items(items)
-        updated = (*items, new_favorite_item(workout_id, title))
-        self._write_favorite_items(updated)
-        return self._confirm_favorite_items(updated)
+            return items, False
+        sent = (*items, new_favorite_item(workout_id, title))
+        self._write_favorite_items("add_favorite_workout", sent)
+        return sent, True
 
-    def _remove_favorite_workout(self, workout_id: str) -> tuple[FavoriteWorkout, ...]:
+    def _write_favorite_remove(
+        self,
+        workout_id: str,
+    ) -> tuple[tuple[dict[str, object], ...], bool]:
         items = self._read_favorite_items()
         kept = tuple(item for item in items if favorite_item_id(item) != workout_id)
         if len(kept) == len(items):
-            return favorites_from_items(items)
-        self._write_favorite_items(kept)
-        return self._confirm_favorite_items(kept)
+            return items, False
+        self._write_favorite_items("remove_favorite_workout", kept)
+        return kept, True
 
-    def _write_favorite_items(self, items: tuple[dict[str, object], ...]) -> None:
+    def _finish_favorite_write(
+        self,
+        operation: str,
+        writer: Callable[[], tuple[tuple[dict[str, object], ...], bool]],
+    ) -> tuple[FavoriteWorkout, ...]:
+        items, written = self._with_reauth(writer)
+        if not written:
+            return favorites_from_items(items)
+        return self._confirm_favorite_write(operation, items)
+
+    def _write_favorite_items(
+        self,
+        operation: str,
+        items: tuple[dict[str, object], ...],
+    ) -> None:
         _session, whoosh_id = self._session_with_whoosh_id()
-        response = self._authorized_request(
+        self._write(
+            operation,
             "POST",
             FAVORITE_UPLOAD_PATH,
             json=None,
@@ -1203,9 +1233,18 @@ class Client:
                 )
             },
             base_url=FAVORITE_BASE_URL,
-            retry=RetryPolicy.NEVER,
+            parser=_parse_favorite_write,
         )
-        parse_favorite_write(response.content)
+
+    def _confirm_favorite_write(
+        self,
+        operation: str,
+        sent: tuple[dict[str, object], ...],
+    ) -> tuple[FavoriteWorkout, ...]:
+        try:
+            return self._with_reauth(lambda: self._confirm_favorite_items(sent))
+        except MyWhooshError as exc:
+            raise WriteOutcomeUnknownError(f"{operation} outcome is unknown") from exc
 
     def _confirm_favorite_items(
         self,
@@ -1271,25 +1310,25 @@ class Client:
             return parse_custom_records(payload, count)
         raise AssertionError("custom archive retry loop ended without a result")
 
-    def _write_custom_workout(self, workout: dict[str, object]) -> None:
-        response = self._authorized_request(
+    def _write_custom_workout(self, operation: str, workout: dict[str, object]) -> None:
+        self._write(
+            operation,
             "POST",
             CUSTOM_WRITE_PATH,
             json=custom_write_body(workout),
             base_url=COACHING_BASE_URL,
-            retry=RetryPolicy.NEVER,
+            parser=_parse_custom_write,
         )
-        parse_custom_write(response.content)
 
     def _delete_custom_workout(self, path: str) -> None:
-        response = self._authorized_request(
+        self._write(
+            "delete_custom_workout",
             "DELETE",
             path,
             json=None,
             base_url=COACHING_BASE_URL,
-            retry=RetryPolicy.NEVER,
+            parser=_parse_custom_write,
         )
-        parse_custom_write(response.content)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()
@@ -1395,6 +1434,36 @@ class Client:
             raise TransportError("client is closed")
         if token and not self._token_present():
             raise AuthenticationError("token is missing")
+
+    def _write(
+        self,
+        operation: str,
+        method: str,
+        url: str,
+        *,
+        json: object | None,
+        parser: Callable[[Response], _T],
+        base_url: str = DEFAULT_BASE_URL,
+        rejected: frozenset[int] = frozenset(),
+        data: dict[str, str] | None = None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+        accept_error: Callable[[int, bytes], bool] | None = None,
+    ) -> _T:
+        try:
+            response = self._authorized_request(
+                method,
+                url,
+                json=json,
+                retry=RetryPolicy.WRITE,
+                base_url=base_url,
+                rejected=rejected,
+                data=data,
+                files=files,
+                accept_error=accept_error,
+            )
+            return parser(response)
+        except WriteOutcomeUnknownError as exc:
+            raise WriteOutcomeUnknownError(f"{operation} outcome is unknown") from exc.__cause__
 
     def _authorized_request(
         self,
@@ -1538,3 +1607,25 @@ def _require_positive_int(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be an integer greater than or equal to 1")
     return value
+
+
+def _parse_created_entry(response: Response) -> CalendarEntry:
+    return parse_created_entry(response.content)
+
+
+def _parse_deleted_entry(response: Response) -> None:
+    if response.status_code == 404:
+        return
+    parse_deleted_entry(response.content)
+
+
+def _ignore_write_response(_response: Response) -> None:
+    return None
+
+
+def _parse_favorite_write(response: Response) -> None:
+    parse_favorite_write(response.content)
+
+
+def _parse_custom_write(response: Response) -> None:
+    parse_custom_write(response.content)

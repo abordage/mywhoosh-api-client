@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import TypeVar
 from urllib.parse import quote
 
-from mywhoosh_api_client._errors import ResponseError
+from mywhoosh_api_client._errors import ResponseError, WriteOutcomeUnknownError
 from mywhoosh_api_client._models import (
     CalendarEntry,
     CalendarEntryState,
@@ -20,18 +20,18 @@ from mywhoosh_api_client._models import (
 )
 from mywhoosh_api_client._payload import (
     checked_envelope,
+    checked_write_envelope,
     finite_number,
     json_object,
     optional_number,
     optional_text,
+    write_json_object,
 )
 
 CALENDAR_PATH = "/v1/task/date-range-task-list"
 CALENDAR_CREATE_PATH = "/v1/task/create"
 CALENDAR_DELETE_PATH = "/v1/task/"
 CALENDAR_SPORT_MODE = "E_Cycling"
-_CREATED_UNKNOWN = "calendar entry may have been created; list the calendar before retrying"
-_DELETED_UNKNOWN = "calendar entry may have been deleted; list the calendar before retrying"
 
 _EnumT = TypeVar("_EnumT", bound=StrEnum)
 
@@ -65,24 +65,16 @@ def parse_calendar(content: bytes) -> tuple[CalendarEntry, ...]:
 
 def parse_created_entry(content: bytes) -> CalendarEntry:
     """Return the calendar entry from a create response."""
-    try:
-        payload = json_object(content, "calendar")
-    except ResponseError:
-        raise ResponseError(_CREATED_UNKNOWN) from None
-    payload = checked_envelope(payload, "calendar")
+    payload = checked_write_envelope(write_json_object(content, "calendar"), "calendar")
     try:
         return _parse_entry(payload.get("data"), "data")
-    except ResponseError:
-        raise ResponseError(_CREATED_UNKNOWN) from None
+    except ResponseError as exc:
+        raise WriteOutcomeUnknownError("write outcome is unknown") from exc
 
 
 def parse_deleted_entry(content: bytes) -> None:
     """Accept a successful delete response."""
-    try:
-        payload = json_object(content, "calendar")
-    except ResponseError:
-        raise ResponseError(_DELETED_UNKNOWN) from None
-    checked_envelope(payload, "calendar")
+    checked_write_envelope(write_json_object(content, "calendar"), "calendar")
 
 
 def missing_calendar_entry(status_code: int, content: bytes) -> bool:

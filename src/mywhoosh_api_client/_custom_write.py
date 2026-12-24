@@ -10,7 +10,7 @@ from datetime import timedelta
 from mywhoosh_api_client._custom import CustomWorkoutRecord, custom_workout_from_record
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
-from mywhoosh_api_client._payload import checked_envelope, json_object
+from mywhoosh_api_client._payload import checked_write_envelope, write_json_object
 
 CUSTOM_WRITE_PATH = "/api/v2/client/custom-workout-upload"
 CUSTOM_DELETE_PREFIX = "/api/v2/client/custom-workout-upload/0"
@@ -170,7 +170,7 @@ def sent_custom_workout(workout: dict[str, object]) -> CustomWorkout:
 
 def parse_custom_write(content: bytes) -> None:
     """Reject a failed custom workout write or delete envelope."""
-    checked_envelope(json_object(content, _KIND), _KIND)
+    checked_write_envelope(write_json_object(content, _KIND), _KIND)
 
 
 def find_custom_record(

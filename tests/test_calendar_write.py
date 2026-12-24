@@ -21,6 +21,7 @@ from mywhoosh_api_client import (
     SportType,
     TransportError,
     Workout,
+    WriteOutcomeUnknownError,
 )
 from mywhoosh_api_client._calendar import CALENDAR_CREATE_PATH
 from mywhoosh_api_client._login import LOGIN_PATH
@@ -254,7 +255,7 @@ def test_schedule_workout_does_not_retry_timeout() -> None:
         raise httpx.TimeoutException("timeout")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(TransportError):
+    with pytest.raises(WriteOutcomeUnknownError, match="schedule_workout"):
         _schedule(client)
     assert calls["count"] == 1
     client.close()
@@ -269,9 +270,10 @@ def test_schedule_workout_does_not_retry_server_error() -> None:
         return httpx.Response(503)
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(APIError) as caught:
+    with pytest.raises(WriteOutcomeUnknownError, match="schedule_workout") as caught:
         _schedule(client)
-    assert caught.value.status_code == 503
+    assert isinstance(caught.value.__cause__, APIError)
+    assert caught.value.__cause__.status_code == 503
     assert calls["count"] == 1
     client.close()
     http_client.close()
@@ -315,8 +317,9 @@ def test_schedule_workout_status_false_is_response_error() -> None:
         return httpx.Response(200, json={"status": False, "code": 200, "data": _record()})
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="calendar response failed"):
+    with pytest.raises(WriteOutcomeUnknownError, match="schedule_workout") as caught:
         _schedule(client)
+    assert isinstance(caught.value.__cause__, ResponseError)
     client.close()
     http_client.close()
 
@@ -326,8 +329,9 @@ def test_schedule_workout_unparsed_success_says_entry_may_exist() -> None:
         return httpx.Response(200, json=_ok({"TaskId": ""}))
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="may have been created"):
+    with pytest.raises(WriteOutcomeUnknownError, match="schedule_workout") as caught:
         _schedule(client)
+    assert isinstance(caught.value.__cause__, ResponseError)
     client.close()
     http_client.close()
 
@@ -422,7 +426,7 @@ def test_delete_calendar_entry_does_not_retry_timeout() -> None:
         raise httpx.TimeoutException("timeout")
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(TransportError):
+    with pytest.raises(WriteOutcomeUnknownError, match="delete_calendar_entry"):
         client.delete_calendar_entry(ENTRY_ID)
     assert calls["count"] == 1
     client.close()
@@ -461,7 +465,7 @@ def test_calendar_write_logs_and_errors_omit_private_fields(
     client, http_client, _store = _client(handler)
     library_log = logging.getLogger("mywhoosh_api_client")
     with caplog.at_level(logging.DEBUG, logger="mywhoosh_api_client"):
-        with pytest.raises(ResponseError) as created:
+        with pytest.raises(WriteOutcomeUnknownError) as created:
             _schedule(client)
         client.delete_calendar_entry(ENTRY_ID)
         with pytest.raises(APIError) as missing:
