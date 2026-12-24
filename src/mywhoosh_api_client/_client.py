@@ -438,18 +438,10 @@ class Client:
         before calling this method.
 
         If the workout is already a favorite, the method does not write and
-        returns the list from the first read. Otherwise it appends
-        ``workoutName``, a numeric ``workoutId`` and ``type`` ``E_Cycling``.
-        Items already on the server go back unchanged, including the original
-        ``workoutId`` type, order and unknown fields.
+        returns the list from the first read. Items already on the server go
+        back unchanged.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, starting from the read, so an outdated list
-        is not written. If the write was sent and it is unknown whether the
-        server applied it, or the confirming read failed, the method raises
-        ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout to add.
@@ -503,16 +495,9 @@ class Client:
 
         If the workout is already absent, the method does not write and
         returns the list from the first read. Remaining items go back
-        unchanged, including the original ``workoutId`` type, order and
-        unknown fields. Removing the only favorite writes an empty list.
+        unchanged. Removing the only favorite writes an empty list.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, starting from the read, so an outdated list
-        is not written. If the write was sent and it is unknown whether the
-        server applied it, or the confirming read failed, the method raises
-        ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout, favorite workout or workout identifier.
@@ -558,8 +543,8 @@ class Client:
 
         Results keep the server order. A world without routes adds nothing.
         Each route includes its climbs and sprints when the catalog lists them.
-        The download is about 160 KB. With a cache, a catalog hit sends no
-        request and does not need a session.
+        The download is about 160 KB. Cache behaviour is described in
+        `docs/cache.md`.
 
         Returns:
             Catalog routes.
@@ -601,10 +586,9 @@ class Client:
         Results keep the catalog order. The session must contain
         ``whoosh_id``. ``completed`` is the server flag, not a comparison of
         ``progress`` and ``goal``. ``progress`` is ``None`` when the server
-        sent no progress record. The catalog download is about 146 KB. With a
-        cache, the catalog can be reused until ``catalog_max_age``. Progress
-        is requested on every call. The method sends two requests on a catalog
-        miss and one request on a catalog hit.
+        sent no progress record. The catalog download is about 146 KB.
+        Progress is requested on every call. Cache behaviour is described in
+        `docs/cache.md`.
 
         Returns:
             Achievements with progress.
@@ -630,8 +614,8 @@ class Client:
     def list_workouts(self) -> tuple[Workout, ...]:
         """Return ready-made workouts from the catalog.
 
-        The download is about 1.5 MB. With a cache, a catalog hit sends no
-        request and does not need a session.
+        The download is about 1.5 MB. Cache behaviour is described in
+        `docs/cache.md`.
 
         Returns:
             Catalog workouts.
@@ -677,18 +661,9 @@ class Client:
     ) -> CustomWorkout:
         """Create one custom workout and return it in the form that was sent.
 
-        The list is read first. The identifier is the current Unix time in
-        seconds, or the next unused value. This client remembers identifiers
-        it has already issued, so two calls in the same second do not share
-        one identifier. The write is not confirmed by a later read.
-
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, using the same identifier. If the write was
-        sent and it is unknown whether the server applied it, the method
-        raises ``WriteOutcomeUnknownError``. A blind retry of
-        ``create_custom_workout`` creates a second workout.
+        The write is not confirmed by a later read. A blind retry of
+        ``create_custom_workout`` creates a second workout. Write retries
+        and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             title: Workout title.
@@ -755,20 +730,14 @@ class Client:
 
         ``None`` leaves a field unchanged. ``description=""`` clears the
         description. At least one of ``title``, ``description`` or ``steps``
-        must be given. Unknown fields and other values go back as they came.
-        ``SportsModeType`` is removed from the workout object. Without
-        ``steps``, the steps, intensity factor, TSS, duration and step count
-        stay unchanged. New steps replace the old steps as a whole.
+        must be given. Without ``steps``, the steps, intensity factor, TSS,
+        duration and step count stay unchanged. New steps replace the old
+        steps as a whole.
 
         If the workout is not in the current list, this method raises
         ``WorkoutNotFoundError`` and does not send a write.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, the whole operation is sent once more
-        after a rejected token, starting from the read. If the write was
-        sent and it is unknown whether the server applied it, the method
-        raises ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Custom workout or custom workout identifier.
@@ -842,14 +811,7 @@ class Client:
         raises ``WriteOutcomeUnknownError``. The library does not send the
         delete again. The caller can call this method again with the same id.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. A rejected
-        token on a confirming read is retried from that read and does not
-        send the delete again. If the write was sent and it is unknown
-        whether the server applied it, the method raises
-        ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Custom workout or custom workout identifier.
@@ -947,12 +909,7 @@ class Client:
         rounded up. Duration must be greater than zero. The app plans workouts
         by day. ``start`` selects the day, and its time is stored as sent.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. If the write
-        was sent and it is unknown whether the server applied it, the method
-        raises ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             workout: Catalog workout, custom workout or calendar workout entry.
@@ -990,12 +947,7 @@ class Client:
         with the same id. HTTP 404 that does not report a missing entry
         raises ``APIError``.
 
-        The write is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. If the write
-        was sent and it is unknown whether the server applied it, the method
-        raises ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             entry: Calendar entry or calendar entry identifier.
@@ -1031,8 +983,8 @@ class Client:
         ``activity_file_id``. The session must contain ``whoosh_id``. The file
         host does not receive the access token. Only the FIT header size and
         the declared length are checked. The CRC is not checked. The returned
-        bytes are the original file. With a cache, a hit sends no request and
-        does not need a session.
+        bytes are the original file. Cache behaviour is described in
+        `docs/cache.md`.
 
         Args:
             activity: Activity or ``activity_file_id`` of the FIT file.
@@ -1073,9 +1025,7 @@ class Client:
         ``activity_file_id``. The session does not need ``whoosh_id``. This is
         a separate request for each activity. ``intensity_factor`` and ``tss``
         are the values reported by the server. The returned summary includes
-        ``activity_file_id``. With a cache, a hit sends no request and does
-        not need a session. A summary is stored only when all five metrics
-        are present.
+        ``activity_file_id``. Cache behaviour is described in `docs/cache.md`.
 
         Args:
             activity: Activity or ``activity_file_id`` of the summary.
@@ -1158,12 +1108,7 @@ class Client:
         changes made between the read and the write are lost. Weight and
         height verified by MyWhoosh for racing are not affected.
 
-        An update is not repeated after a timeout, a dropped connection,
-        HTTP 429 or a 5xx response. When the client was created with
-        ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. If the write
-        was sent and it is unknown whether the server applied it, or the
-        confirming read failed, the method raises ``WriteOutcomeUnknownError``.
+        Write retries and an unknown outcome are described in `docs/errors.md`.
 
         Args:
             ftp_watts: New FTP in watts, or ``None`` to leave it unchanged.

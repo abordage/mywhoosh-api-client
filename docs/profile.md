@@ -49,4 +49,4 @@ Weight and height verified by MyWhoosh for racing are not affected.
 
 If the requested fields already match, no write is sent.
 
-An update is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. When the client was created with `username` and `password`, it is sent once more after a rejected token, because the server did not apply the first one. If the write was sent and it is unknown whether the server applied it, or the confirming read failed or returned other values, the method raises `WriteOutcomeUnknownError`. Call `update_profile` again with the same arguments.
+Write retries and an unknown outcome are described in [Errors and retries](errors.md). After `WriteOutcomeUnknownError`, call `update_profile` again with the same arguments.

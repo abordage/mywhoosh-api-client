@@ -1,6 +1,6 @@
 # Achievements
 
-`list_achievements` returns achievements with the account progress. Results keep the catalog order. The session must contain `whoosh_id`. The catalog download is about 146 KB. With a cache, the catalog can be reused. Progress is requested on every call. See [Cache](cache.md).
+`list_achievements` returns achievements with the account progress. Results keep the catalog order. The session must contain `whoosh_id`. The catalog download is about 146 KB. Cache behaviour is in [Cache](cache.md).
 
 `completed` is the flag sent by the server. It is not a comparison of `progress` and `goal`. `progress` is `None` when the server sent no progress record. Conquer achievements for a world can have `progress` `None` even though the official app shows progress.
 

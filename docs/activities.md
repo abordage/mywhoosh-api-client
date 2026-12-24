@@ -96,7 +96,9 @@ A program with a database can store `Activity.id` and pass `since` with a margin
 
 ## Summary
 
-`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`. This is a separate request for each activity. The returned summary includes `activity_file_id`. The server does not send that field; the client sets it. With a cache, a complete summary is stored and a later hit sends no request. See [Cache](cache.md).
+`get_activity_summary` returns the server summary of one activity. Pass an `Activity` or a string `activity_file_id`. The string is the file identifier, not `Activity.id`. An `Activity` must have `activity_file_id`. The session does not need `whoosh_id`.
+
+This is a separate request for each activity. The returned summary includes `activity_file_id`. The server does not send that field; the client sets it. Cache behaviour is in [Cache](cache.md).
 
 ```python
 activity = client.list_activities().activities[0]
@@ -142,7 +144,7 @@ from pathlib import Path
 Path("activity.fit").write_bytes(client.download_fit("saved-activity-file-id"))
 ```
 
-Without a cache the method asks for a new file address on every call and does not keep that address. With a cache, a hit returns the stored FIT bytes and sends no request. The file host does not receive the access token. See [Cache](cache.md).
+Without a cache the method asks for a new file address on every call and does not keep that address. The file host does not receive the access token. Cache behaviour is in [Cache](cache.md).
 
 The method checks the FIT header size and the declared length. It does not check the CRC. A GPX or XML body raises `ResponseError`. The file size limit is 32 MiB.
 
