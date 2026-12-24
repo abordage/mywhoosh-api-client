@@ -46,7 +46,7 @@ If an optional field has an invalid value, that field is `None` and the rest of 
 
 `iter_activities` yields activities and requests the next page only when the caller reads further. The whole list is `list(client.iter_activities())`.
 
-`since` keeps activities whose `started_at` is at or after that instant. The bound is inclusive. `since` must be a datetime with a timezone. `since=None` reads the full list, including the first sync when no date has been saved yet. If `started_at` is missing, `created_at` is used; if both are missing, the activity is yielded.
+`since` keeps activities whose `started_at` is at or after that instant. The bound is inclusive. `since` must be a datetime with a timezone. `since=None` reads the full list. If `started_at` is missing, `created_at` is used; if both are missing, the activity is yielded.
 
 Reading stops as soon as older activities are reached.
 
@@ -56,27 +56,43 @@ Incomplete paging data raises `ResponseError`.
 
 If an activity is deleted while reading, a record can be skipped or the next request can raise `ResponseError`. Start the read again in that case.
 
-To sync new activities, keep the identifiers already stored and `started_at` of the newest activity. On the next run pass that date minus a margin as `since` and skip known identifiers. The margin covers activities uploaded late: one that started before `since` is not returned. Save the returned date only after the loop finishes: activities come newest first, so a date saved from an interrupted run would hide the older ones.
+To download new FIT files, keep them in one folder. The folder is the state: a file that is already there is skipped, and no request is sent for that activity. `since=None` reads every activity. A later run can pass a recent window.
 
 ```python
-from datetime import datetime, timedelta
+from datetime import datetime
+from pathlib import Path
 
-from mywhoosh_api_client import Client
-
-LATE_UPLOAD_MARGIN = timedelta(days=7)
+from mywhoosh_api_client import Client, ResponseError
 
 
-def sync(client: Client, known_ids: set[str], newest: datetime | None) -> datetime | None:
-    since = None if newest is None else newest - LATE_UPLOAD_MARGIN
+def download_new_fits(client: Client, folder: Path, since: datetime | None) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
     for activity in client.iter_activities(since=since):
-        if activity.id in known_ids:
+        path = folder / f"{activity.id}.fit"
+        if path.exists():
             continue
-        known_ids.add(activity.id)
-        print(activity.id, activity.started_at)
-        if activity.started_at and (newest is None or activity.started_at > newest):
-            newest = activity.started_at
-    return newest
+        if not activity.activity_file_id:
+            continue
+        try:
+            payload = client.download_fit(activity)
+        except ResponseError as error:
+            print(activity.id, error)
+            continue
+        temporary = path.with_name(f".{activity.id}.fit.part")
+        temporary.write_bytes(payload)
+        temporary.replace(path)
 ```
+
+```python
+from datetime import UTC, datetime, timedelta
+
+folder = Path("fits")
+download_new_fits(client, folder, datetime.now(UTC) - timedelta(days=30))
+```
+
+The call above looks at the last 30 days. An activity without `activity_file_id` is skipped: the file may appear later, and the next run checks again. If one file raises `ResponseError`, the recipe prints `activity.id` and the error, then continues. The next run tries that file again. Other errors are not caught. The bytes are written to a temporary file beside the destination and then renamed, so an interrupted run does not leave a truncated FIT that the next run would treat as downloaded.
+
+A program with a database can store `Activity.id` and pass `since` with a margin. An activity uploaded late and older than `since` is not returned.
 
 ## FIT file
 
