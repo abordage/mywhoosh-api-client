@@ -102,6 +102,16 @@ A steady step uses one power for both ends. A warm-up or cool-down uses the star
 
 Pass a custom workout to `schedule_workout` to place it on a day. See [Calendar](calendar.md).
 
+`get_free_workout_slots` returns the number of free custom workout slots. Each new custom workout occupies one slot. Changing a workout does not occupy a slot. Deleting a workout frees a slot. A negative value is returned as sent. Check the number before `create_custom_workout`:
+
+```python
+if client.get_free_workout_slots() > 0:
+    created = client.create_custom_workout(
+        title="VO2max 5x4",
+        steps=steps,
+    )
+```
+
 `list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded. After a write the archive is rebuilt. If the download returns HTTP 404, the library reads the list again and waits for the new archive for up to several seconds.
 
 ```python

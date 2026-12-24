@@ -35,6 +35,7 @@ from mywhoosh_api_client._calendar import (
     parse_deleted_entry,
     schedule_workout_body,
 )
+from mywhoosh_api_client._credits import CREDITS_PATH, parse_free_workout_slots
 from mywhoosh_api_client._custom import (
     CUSTOM_PATH,
     CustomWorkoutRecord,
@@ -777,6 +778,31 @@ class Client:
             self._prepare()
             self._with_reauth(lambda: self._delete_custom_workout(path))
 
+    def get_free_workout_slots(self) -> int:
+        """Return the number of free custom workout slots.
+
+        Each new custom workout occupies one slot. Changing a workout does
+        not occupy a slot. Deleting a workout frees a slot. A negative
+        value is returned as sent.
+
+        Returns:
+            Free custom workout slots.
+
+        Raises:
+            AuthenticationError: The token is missing or was rejected, or
+                automatic login failed.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The credits body could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._prepare()
+            return self._with_reauth(self._read_free_workout_slots)
+
     def list_custom_workouts(self) -> tuple[CustomWorkout, ...]:
         """Return custom workouts of the logged-in account.
 
@@ -1351,6 +1377,16 @@ class Client:
             user_agent_prefix=self._user_agent_prefix,
         )
         return parse_workout_catalog(payload)
+
+    def _read_free_workout_slots(self) -> int:
+        response = self._authorized_request(
+            "GET",
+            CREDITS_PATH,
+            json=None,
+            base_url=COACHING_BASE_URL,
+            retry=RetryPolicy.READ,
+        )
+        return parse_free_workout_slots(response.content)
 
     def _read_custom_workouts(self) -> tuple[CustomWorkout, ...]:
         return tuple(item.workout for item in self._read_custom_records())
