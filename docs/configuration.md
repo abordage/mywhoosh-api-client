@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `http_client` | `httpx.Client` or `None` | `None` | HTTP client to use. `None` creates a client that `close()` shuts down. An injected client stays open. |
 | `timeout` | `httpx.Timeout`, `float` or `None` | 30 seconds, connect 10 seconds | Timeout for each request. `None` uses the default, it does not disable the timeout. |
-| `session_store` | `SessionStore` or `None` | in-memory store | Where the device id, token and `whoosh_id` are kept. |
+| `session_store` | `SessionStore` or `None` | `MemorySessionStore` | Where the device id, token and `whoosh_id` are kept. |
 | `platform` | `str` | `Android` | Platform name sent at login. |
 | `device_name` | `str` | `mywhoosh-api-client` | Device name shown in the confirmation email and the device list. |
 | `user_agent_prefix` | `str` or `None` | `None` | Optional `name/version` prefix, with an optional contact comment, prepended to the library User-Agent. |

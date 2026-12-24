@@ -258,7 +258,7 @@ def test_repr_omits_private_custom_fields() -> None:
     )
     text = repr(workout) + repr(workout.steps[0]) + repr(workout.steps[0].messages[0])
     assert repr(workout) == f"CustomWorkout(id={WORKOUT_ID!r})"
-    assert str(workout) == f"id={WORKOUT_ID!r}"
+    assert str(workout) == repr(workout)
     assert TITLE not in text
     assert DESCRIPTION not in text
     assert MESSAGE not in text

@@ -59,6 +59,16 @@ class AchievementCategory(StrEnum):
 _ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
 
 
+class _Model(BaseModel):
+    """Shared public model. Unknown fields are ignored. ``str`` equals ``repr``."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    def __str__(self) -> str:
+        """Return the same text as ``repr``."""
+        return self.__repr__()
+
+
 def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
     if value is None or isinstance(value, SportType):
         return value
@@ -72,25 +82,21 @@ def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
     return value
 
 
-class LoginResult(BaseModel):
+class LoginResult(_Model):
     """Successful login. Tokens stay in the session store."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     whoosh_id: str | None = None
 
 
-class _LoginResponse(BaseModel):
+class _LoginResponse(_Model):
     """Parsed login body. Token fields are omitted from the representation."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
 
     access_token: str = Field(alias="AccessToken", repr=False)
     refresh_token: str | None = Field(default=None, alias="RefreshToken", repr=False)
     whoosh_id: str | None = Field(default=None, alias="WhooshId")
 
 
-class Activity(BaseModel):
+class Activity(_Model):
     """One activity. Distance is kilometres. Duration is the server value.
 
     Only ``id`` is shown in ``repr``. Duration is the value reported by the
@@ -102,9 +108,7 @@ class Activity(BaseModel):
     altitude above sea level.
     """
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(
-        frozen=True, extra="ignore", populate_by_name=True
-    )
+    model_config: ClassVar[ConfigDict] = ConfigDict(populate_by_name=True)
 
     id: str = Field(min_length=1)
     title: str | None = Field(default=None, repr=False)
@@ -186,10 +190,8 @@ def _activity_metric(value: object, *, zero_as_none: bool) -> float | None:
     return number
 
 
-class ActivityPage(BaseModel):
+class ActivityPage(_Model):
     """One page of activities. Page counters are absent when the server omitted them."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     activities: tuple[Activity, ...]
     current_page: int | None = None
@@ -197,7 +199,7 @@ class ActivityPage(BaseModel):
     total_count: int | None = None
 
 
-class ActivitySummary(BaseModel):
+class ActivitySummary(_Model):
     """Server summary of one activity.
 
     All fields are omitted from ``repr``. ``normalized_power_watts`` is watts.
@@ -205,8 +207,6 @@ class ActivitySummary(BaseModel):
     ``intensity_factor`` is a fraction. ``average_watts_per_kg`` is watts per
     kilogram. Zero is kept. A missing field is ``None``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     normalized_power_watts: float | None = Field(default=None, repr=False)
     work_kj: float | None = Field(default=None, repr=False)
@@ -243,13 +243,11 @@ class CalendarEntryState(StrEnum):
     UNKNOWN = "unknown"
 
 
-class RouteSegment(BaseModel):
+class RouteSegment(_Model):
     """One climb or sprint on a route. Distance is kilometres. Elevation is gain in metres.
 
     ``id``, ``name`` and ``type`` are shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -259,13 +257,11 @@ class RouteSegment(BaseModel):
     description: str | None = Field(default=None, repr=False)
 
 
-class Route(BaseModel):
+class Route(_Model):
     """One free-ride route. Distance is kilometres. Elevation is gain in metres.
 
     ``id``, ``name`` and ``world`` are shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -279,14 +275,12 @@ class Route(BaseModel):
     segments: tuple[RouteSegment, ...] = Field(default=(), repr=False)
 
 
-class Achievement(BaseModel):
+class Achievement(_Model):
     """One achievement. ``goal`` and ``progress`` use the unit named in ``description``.
 
     ``id``, ``name`` and ``category`` are shown in ``repr``. Progress and
     completion are omitted from ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
@@ -298,10 +292,8 @@ class Achievement(BaseModel):
     route_id: str | None = Field(default=None, repr=False)
 
 
-class FavoriteWorkout(BaseModel):
+class FavoriteWorkout(_Model):
     """One favorite workout. Only ``id`` is shown in ``repr``."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     title: str | None = Field(default=None, repr=False)
@@ -317,13 +309,11 @@ class WorkoutStepType(StrEnum):
     UNKNOWN = "unknown"
 
 
-class WorkoutMessage(BaseModel):
+class WorkoutMessage(_Model):
     """One step message. ``offset`` is a ``timedelta`` from the start of the step.
 
     The text is omitted from ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     text: str = Field(min_length=1, repr=False)
     offset: timedelta
@@ -344,13 +334,11 @@ def _step_messages(messages: object) -> tuple[WorkoutMessage, ...]:
     return tuple(checked)
 
 
-class WorkoutStep(BaseModel):
+class WorkoutStep(_Model):
     """One workout step. Power values are fractions of FTP.
 
     Message texts are omitted from ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     step_type: WorkoutStepType
     duration: timedelta
@@ -474,13 +462,11 @@ class WorkoutStep(BaseModel):
         )
 
 
-class Workout(BaseModel):
+class Workout(_Model):
     """One catalog workout. Duration is a ``timedelta``.
 
     Only ``id`` and ``title`` are shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
@@ -492,13 +478,11 @@ class Workout(BaseModel):
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
 
-class CustomWorkout(BaseModel):
+class CustomWorkout(_Model):
     """One custom workout. Duration is a ``timedelta``.
 
     Only ``id`` is shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     title: str = Field(min_length=1, repr=False)
@@ -509,13 +493,11 @@ class CustomWorkout(BaseModel):
     steps: tuple[WorkoutStep, ...] = Field(default=(), repr=False)
 
 
-class ZwoWorkout(BaseModel):
+class ZwoWorkout(_Model):
     """One workout read from a ZWO file.
 
     Only the number of steps is shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     title: str = Field(min_length=1, repr=False)
     description: str | None = Field(default=None, repr=False)
@@ -525,13 +507,11 @@ class ZwoWorkout(BaseModel):
         return f"ZwoWorkout(steps={len(self.steps)})"
 
 
-class CalendarEntry(BaseModel):
+class CalendarEntry(_Model):
     """One calendar entry. Times are UTC.
 
     Only ``id`` is shown in ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     id: str = Field(min_length=1)
     type: CalendarEntryType = Field(repr=False)
@@ -545,14 +525,12 @@ class CalendarEntry(BaseModel):
     sport_type: SportType | None = Field(default=None, repr=False)
 
 
-class BestPower(BaseModel):
+class BestPower(_Model):
     """Best recorded power for fixed durations. Values are watts.
 
     A missing value or zero is ``None``. Zero means the server has no record
     for that duration. All fields are omitted from ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     seconds_5: float | None = Field(default=None, repr=False)
     seconds_30: float | None = Field(default=None, repr=False)
@@ -568,15 +546,13 @@ class BestPower(BaseModel):
         return "BestPower()"
 
 
-class PowerPassport(BaseModel):
+class PowerPassport(_Model):
     """All-time power passport. Values are watts.
 
     A missing value or zero is ``None``. The durations differ from
     ``BestPower``: this group has 6 seconds and does not have 5 seconds,
     1, 5, 20, 30 or 60 minutes. All fields are omitted from ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     seconds_6: float | None = Field(default=None, repr=False)
     seconds_30: float | None = Field(default=None, repr=False)
@@ -587,7 +563,7 @@ class PowerPassport(BaseModel):
         return "PowerPassport()"
 
 
-class ProfileTotals(BaseModel):
+class ProfileTotals(_Model):
     """Lifetime totals from the profile.
 
     Zero stays zero. ``distance_km`` is kilometres. ``ride_time`` is a
@@ -595,8 +571,6 @@ class ProfileTotals(BaseModel):
     metres. ``calories_kcal`` is kilocalories. All fields are omitted from
     ``repr``.
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     distance_km: float | None = Field(default=None, repr=False)
     ride_time: timedelta | None = Field(default=None, repr=False)
@@ -607,7 +581,7 @@ class ProfileTotals(BaseModel):
         return "ProfileTotals()"
 
 
-class Profile(BaseModel):
+class Profile(_Model):
     """Account profile read from the server.
 
     Weight is kilograms, height is centimetres, FTP and power are watts, and
@@ -620,8 +594,6 @@ class Profile(BaseModel):
     own level and XP since MyWhoosh 5.8.0:
     https://mywhoosh.com/mywhoosh-5-8-0-more-ways-to-row-more-ways-to-progress/
     """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     weight_kg: float | None = Field(default=None, repr=False)
     height_cm: float | None = Field(default=None, repr=False)

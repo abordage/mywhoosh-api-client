@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from mywhoosh_api_client import FileSessionStore, Session, SessionStoreError
+from mywhoosh_api_client import FileSessionStore, MemorySessionStore, Session, SessionStoreError
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 DEVICE_ID = "00000000-0000-0000-0000-0000000000aa"
@@ -18,6 +18,17 @@ TWO_LINES = "two\nlines"
 
 def _session(*, value: str | None = ACCESS) -> Session:
     return Session(device_id=DEVICE_ID, access_token=value)
+
+
+def test_memory_session_store_keeps_one_session() -> None:
+    store = MemorySessionStore()
+    assert store.load() is None
+    store.save(_session())
+    assert store.load() == _session()
+    store.clear()
+    assert store.load() is None
+    assert repr(store) == "MemorySessionStore()"
+    assert ACCESS not in repr(store)
 
 
 def test_missing_file_loads_as_none(tmp_path: Path) -> None:

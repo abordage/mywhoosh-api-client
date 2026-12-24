@@ -54,7 +54,7 @@ Store the session under the application's own path, for example `~/.config/my-ap
 
 A new device id is saved before the login request. After the device is approved, log in again with the same store.
 
-An account allows at most 5 devices. Without a persistent `SessionStore` each run is a new device and a new confirmation email. The default store keeps the device id only in memory.
+An account allows at most 5 devices. Without a persistent `SessionStore` each run is a new device and a new confirmation email. The default store is `MemorySessionStore` and keeps the device id only in memory.
 
 The session holds the device id, the access token and `whoosh_id`.
 

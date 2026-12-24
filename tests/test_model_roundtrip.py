@@ -1,5 +1,4 @@
 from datetime import UTC, date, datetime, timedelta
-from enum import Enum
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -190,9 +189,6 @@ EXAMPLES: dict[str, BaseModel] = {
     ),
 }
 
-# Session is a frozen dataclass, not a pydantic model.
-_EXCLUDED = {"Session"}
-
 
 def _public_models() -> list[str]:
     names: list[str] = []
@@ -200,13 +196,11 @@ def _public_models() -> list[str]:
         obj = getattr(mywhoosh_api_client, name)
         if isinstance(obj, type) and issubclass(obj, BaseModel) and obj is not BaseModel:
             names.append(name)
-        elif isinstance(obj, type) and issubclass(obj, Enum):
-            continue
     return names
 
 
 def test_every_public_model_has_a_roundtrip_example() -> None:
-    public = set(_public_models()) - _EXCLUDED
+    public = set(_public_models())
     assert public == set(EXAMPLES)
     assert "Session" in mywhoosh_api_client.__all__
     assert "LoginResult" in EXAMPLES
@@ -219,6 +213,25 @@ def test_public_model_roundtrip(name: str) -> None:
     assert restored == model
     restored_json = type(model).model_validate_json(model.model_dump_json())
     assert restored_json == model
+
+
+@pytest.mark.parametrize("name", sorted(EXAMPLES))
+def test_public_model_str_equals_repr(name: str) -> None:
+    model = EXAMPLES[name]
+    assert str(model) == repr(model)
+    assert repr(model).startswith(f"{type(model).__name__}(")
+
+
+def test_hidden_model_fields_stay_out_of_str() -> None:
+    profile = EXAMPLES["Profile"]
+    activity = EXAMPLES["Activity"]
+    summary = EXAMPLES["ActivitySummary"]
+    assert str(profile) == "Profile()"
+    assert "HiddenFirst" not in str(profile)
+    assert str(activity) == "Activity(id='activity-1')"
+    assert "file-1" not in str(activity)
+    assert str(summary) == "ActivitySummary()"
+    assert "190.0" not in str(summary)
 
 
 def test_activity_accepts_timedelta_and_iso_duration() -> None:

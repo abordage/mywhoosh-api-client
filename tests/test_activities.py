@@ -149,7 +149,7 @@ def test_list_activities_reads_one_page_newest_first() -> None:
     assert ROUTE not in repr(activity)
     assert STARTED not in repr(activity)
     assert repr(activity) == f"Activity(id={ACTIVITY_ID!r})"
-    assert str(activity) == f"id={ACTIVITY_ID!r}"
+    assert str(activity) == repr(activity)
     client.close()
     http_client.close()
 

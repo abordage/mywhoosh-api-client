@@ -303,7 +303,7 @@ def test_repr_omits_private_calendar_fields() -> None:
     entry = client.list_calendar(START, END)[0]
     text = repr(entry)
     assert text == f"CalendarEntry(id={ENTRY_ID!r})"
-    assert str(entry) == f"id={ENTRY_ID!r}"
+    assert str(entry) == repr(entry)
     for secret in (WORKOUT_ID, TITLE, DESCRIPTION, START.isoformat()):
         assert secret not in text
     client.close()
