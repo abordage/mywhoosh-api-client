@@ -8,9 +8,9 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from mywhoosh_api_client._custom import CustomWorkoutRecord, custom_workout_from_record
-from mywhoosh_api_client._errors import ResponseError
+from mywhoosh_api_client._errors import AuthenticationError, ResponseError, TokenRejectedError
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
-from mywhoosh_api_client._payload import checked_write_envelope, write_json_object
+from mywhoosh_api_client._payload import checked_write_envelope, int_code, write_json_object
 
 CUSTOM_WRITE_PATH = "/api/v2/client/custom-workout-upload"
 CUSTOM_DELETE_PREFIX = "/api/v2/client/custom-workout-upload/0"
@@ -169,8 +169,23 @@ def sent_custom_workout(workout: dict[str, object]) -> CustomWorkout:
 
 
 def parse_custom_write(content: bytes) -> None:
-    """Reject a failed custom workout write or delete envelope."""
+    """Reject a failed custom workout write envelope."""
     checked_write_envelope(write_json_object(content, _KIND), _KIND)
+
+
+def parse_custom_delete(content: bytes) -> None:
+    """Reject a failed custom workout delete envelope.
+
+    Body code 401 still means the token was rejected. ``error`` equal to
+    ``true`` is an explicit refusal for any ``status`` or ``code``. Plan
+    names in ``data`` or ``message`` stay out of the error text.
+    """
+    payload = write_json_object(content, _KIND)
+    if int_code(payload) == 401:
+        raise TokenRejectedError(AuthenticationError("token was rejected")) from None
+    if payload.get("error") is True:
+        raise ResponseError(f"{_KIND} delete was refused")
+    checked_write_envelope(payload, _KIND)
 
 
 def find_custom_record(

@@ -11,7 +11,7 @@
 | `APIError` | The server returned an unsuccessful HTTP status | Inspect `status_code`. `delete_calendar_entry` does not raise it for an entry that is already gone |
 | `RateLimitError` | HTTP 429 after the allowed attempts, HTTP 429 on a write, or a retry wait that would exceed 60 seconds, including after HTTP 503 | Wait if `retry_after` is set. Then retry a read. A write that raised this error was not applied and can be retried |
 | `TransportError` | A read timed out or dropped, a write request was not sent, or the client is closed | Open a new client if this one is closed. Retry a read. A write that raised this error was not sent and can be retried |
-| `ResponseError` | A read body could not be parsed, or a write was refused with body code 400-499 | Do not retry blindly. Fix the request if the server named a refusal |
+| `ResponseError` | A read body could not be parsed, a write was refused with body code 400-499, or `delete_custom_workout` was refused because the workout is used in a plan | Do not retry blindly. Fix the request if the server named a refusal. After a refused custom workout delete, remove the workout from the plan first |
 | `WriteOutcomeUnknownError` | A write was sent, but it is unknown whether the server applied it | See [Unknown write outcome](#unknown-write-outcome) |
 | `WorkoutNotFoundError` | `update_custom_workout` did not find the workout in the current list | Wait a few seconds after `create_custom_workout`, then call `list_custom_workouts`. The write is not sent |
 | `ValueError` | A public argument is invalid | Fix the argument. The message names the argument and does not include the value |
@@ -26,7 +26,7 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 
 ## Unknown write outcome
 
-A write that was not sent raises `TransportError`. HTTP 429 on a write raises `RateLimitError`. Other HTTP 3xx and 4xx raise `APIError`. A body code 400-499, except 401, raises `ResponseError` because the server refused the write.
+A write that was not sent raises `TransportError`. HTTP 429 on a write raises `RateLimitError`. Other HTTP 3xx and 4xx raise `APIError`. A body code 400-499, except 401, raises `ResponseError` because the server refused the write. `delete_custom_workout` also raises `ResponseError` when HTTP 200 carries `"error": true`.
 
 If the write was sent and the result is unknown, the method raises `WriteOutcomeUnknownError`:
 
