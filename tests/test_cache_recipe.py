@@ -2,27 +2,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-
-def _example() -> str:
-    text = (Path(__file__).parents[1] / "docs" / "cache.md").read_text(encoding="utf-8")
-    blocks: list[str] = []
-    current: list[str] | None = None
-    for line in text.splitlines():
-        if line.startswith("```python"):
-            current = []
-            continue
-        if current is not None and line.startswith("```"):
-            blocks.append("\n".join(current))
-            current = None
-            continue
-        if current is not None:
-            current.append(line)
-    return next(block for block in blocks if "class AppCache" in block)
+from doc_examples import example_containing
 
 
 def test_app_cache_example_honors_max_age() -> None:
+    path = Path(__file__).parents[1] / "docs" / "cache.md"
     namespace: dict[str, Any] = {}
-    exec(compile(_example(), "docs/cache.md", "exec"), namespace)  # noqa: S102
+    exec(compile(example_containing(path, "class AppCache"), "docs/cache.md", "exec"), namespace)  # noqa: S102
     cache = namespace["AppCache"]()
     cache.save("routes", b"catalog")
     assert cache.load("routes", max_age=timedelta(days=1)) == b"catalog"

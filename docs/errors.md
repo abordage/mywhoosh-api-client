@@ -27,7 +27,9 @@ A rejected token raises `AuthenticationError`. After automatic login, a repeated
 
 ## Unknown write outcome
 
-A write that was not sent raises `TransportError`. HTTP 429 on a write raises `RateLimitError`. Other HTTP 3xx and 4xx raise `APIError`. A body code 400-499, except 401, raises `RequestRefusedError` because the server refused the write. `delete_custom_workout` also raises `RequestRefusedError` when HTTP 200 carries `"error": true`. A write body that could not be parsed raises `WriteOutcomeUnknownError`. A write body with `"error": true`, `status` false or a code other than 200 outside 400-499 raises `WriteOutcomeUnknownError` whose cause is `RequestRefusedError`.
+A write that was not sent raises `TransportError`. HTTP 429 on a write raises `RateLimitError`. Other HTTP 3xx and 4xx raise `APIError`. A body code 400-499, except 401, raises `RequestRefusedError` because the server refused the write. `delete_custom_workout` also raises `RequestRefusedError` when HTTP 200 carries `"error": true`.
+
+A write body that could not be parsed raises `WriteOutcomeUnknownError`. A write body with `"error": true`, `status` false or a code other than 200 outside 400-499 raises `WriteOutcomeUnknownError` whose cause is `RequestRefusedError`.
 
 If the write was sent and the result is unknown, the method raises `WriteOutcomeUnknownError`. `delete_custom_workout` also raises it when the confirming list read failed or the workout is still present after the waits:
 
