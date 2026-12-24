@@ -1,7 +1,4 @@
-import io
-import json
 import traceback
-import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -36,7 +33,6 @@ DEVICE_ID = "00000000-0000-0000-0000-0000000000aa"
 WHOOSH_ID = "whoosh-secret"
 WORKOUT_ID = "42"
 ENTRY_ID = "calendar-secret-id"
-ZIP_URL = "https://cdn.example.test/custom-secret.zip"
 START = datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
 
 WRITE_METHODS = (
@@ -85,13 +81,6 @@ def _custom_record() -> dict[str, object]:
             }
         ],
     }
-
-
-def _zip_bytes() -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("folder/0.json", json.dumps(_custom_record()))
-    return buffer.getvalue()
 
 
 def _profile_body() -> dict[str, object]:
@@ -187,12 +176,9 @@ class _Account:
             self.reads += 1
             if self.read_error is not None:
                 raise self.read_error
-            return httpx.Response(
-                200,
-                json={"status": True, "data": {"workoutCount": 1, "workoutZipUrl": ZIP_URL}},
-            )
-        if str(request.url) == ZIP_URL:
-            return httpx.Response(200, content=_zip_bytes())
+            item = dict(_custom_record())
+            item["WorkoutId"] = item.pop("Id")
+            return httpx.Response(200, json={"status": True, "data": [item]})
         if path == CUSTOM_WRITE_PATH and request.method == "POST":
             return self._write(
                 httpx.Response(201, json={"status": True, "message": "ok", "display": False})

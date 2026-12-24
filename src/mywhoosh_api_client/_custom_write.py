@@ -7,7 +7,13 @@ import math
 from collections.abc import Sequence
 from datetime import timedelta
 
-from mywhoosh_api_client._custom import CustomWorkoutRecord, custom_workout_from_record
+from mywhoosh_api_client._custom import (
+    CUSTOM_ASSOCIATION_ID,
+    CUSTOM_ENVIRONMENT,
+    CUSTOM_SCHEDULED_DATE,
+    CustomWorkoutRecord,
+    custom_workout_from_record,
+)
 from mywhoosh_api_client._errors import ResponseError
 from mywhoosh_api_client._models import CustomWorkout, WorkoutStep, WorkoutStepType
 from mywhoosh_api_client._payload import checked_write_envelope, write_json_object
@@ -70,7 +76,7 @@ def next_custom_workout_id(existing: set[int], issued: set[int], now: int) -> in
 
 
 def existing_custom_ids(records: Sequence[CustomWorkoutRecord]) -> set[int]:
-    """Return numeric identifiers already present in the archive."""
+    """Return numeric identifiers already present in the list."""
     found: set[int] = set()
     for item in records:
         workout_id = item.workout.id
@@ -96,7 +102,7 @@ def build_custom_workout(
         "Mode": "E_Ride",
         "ERGMode": "E_OFF",
         "IsRecovery": False,
-        "Environment": "E_Outside",
+        "Environment": CUSTOM_ENVIRONMENT,
         "IsIntervals": False,
         "FTPMode": "E_NoFTP",
         "IsTT": False,
@@ -117,12 +123,12 @@ def build_custom_workout(
         "AuthorName": "",
         "WorkoutSteps": {str(step["Id"]): dict(step) for step in encoded},
         "WorkoutstepsTMap": [],
-        "WokoutAssociationId": 0,
+        "WokoutAssociationId": CUSTOM_ASSOCIATION_ID,
         "IF": intensity,
         "TSS": tss,
         "KJ": 0,
         "IsVODAvailable": False,
-        "ScheduledDate": "",
+        "ScheduledDate": CUSTOM_SCHEDULED_DATE,
     }
 
 

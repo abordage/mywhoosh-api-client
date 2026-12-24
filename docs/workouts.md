@@ -102,7 +102,7 @@ A steady step uses one power for both ends. A warm-up or cool-down uses the star
 
 Pass a custom workout to `schedule_workout` to place it on a day. See [Calendar](calendar.md).
 
-`list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple. When the server reports a count of zero, the ZIP is not downloaded. After a write the archive is rebuilt. If the download returns HTTP 404, the library reads the list again and waits for the new archive for up to several seconds.
+`list_custom_workouts` returns the custom workouts of the logged-in account. An empty list is an empty tuple.
 
 ```python
 for workout in client.list_custom_workouts():
@@ -121,13 +121,11 @@ for workout in client.list_custom_workouts():
 
 A missing or empty description is `None`. A missing `tss` or intensity factor is `None`. Duration zero is kept: an unfinished custom workout does not hide the rest of the list.
 
-The signed ZIP address is not written to the library log. `httpx` at INFO writes request URLs, including that signed address.
-
 ## Create, update and delete custom workouts
 
 `create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
 
-`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. After a write the archive is rebuilt, and a later read waits for it for up to several seconds. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error.
+`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. Right after `create_custom_workout`, `update_custom_workout` can raise `WorkoutNotFoundError` if the workout is not yet in the list. `delete_custom_workout` does not read the list. A missing workout is not an error.
 
 `None` leaves a field unchanged. `description=""` clears the description. New steps replace the old steps as a whole. Settings of the old steps that the library does not expose are reset.
 
@@ -190,4 +188,4 @@ client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 client.delete_custom_workout(workout.id)
 ```
 
-If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts` after a few seconds. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments. Right after a write, `update_custom_workout` can still raise `WorkoutNotFoundError` until the list is rebuilt.
+If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts`. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments.
