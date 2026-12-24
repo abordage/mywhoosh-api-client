@@ -128,7 +128,12 @@ DEFAULT_DEVICE_NAME = "mywhoosh-api-client"
 _MISSING_WHOOSH_ID = (
     "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
+_DELETE_CONFIRM_WAITS = (0.5, 1.0, 2.0, 4.0)
 _T = TypeVar("_T")
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -735,17 +740,27 @@ class Client:
     def delete_custom_workout(self, workout_id: str) -> None:
         """Delete one custom workout by id.
 
-        The method does not read the list first. A missing workout is not an
-        error: the server accepts that delete. If the workout is used in a
-        plan, the server can refuse the delete with HTTP 200 and
-        ``error`` true. That refusal raises ``ResponseError``.
+        The method does not read the list before the write. A missing workout
+        is not an error: the server accepts that delete. If the workout is
+        used in a plan, the server can refuse the delete with HTTP 200 and
+        ``error`` true. That refusal raises ``ResponseError`` and does not
+        read the list.
+
+        After an accepted delete the method reads the list. If the workout is
+        gone, the call succeeds. If it is still present, the method waits
+        0.5, 1, 2 and 4 seconds and reads the list after each wait. If the
+        workout is still present, or a confirming read fails, the method
+        raises ``WriteOutcomeUnknownError``. The library does not send the
+        delete again. The caller can call this method again with the same id.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with
         ``username`` and ``password``, it is sent once more after a rejected
-        token, because the server did not apply the first one. If the write
-        was sent and it is unknown whether the server applied it, the method
-        raises ``WriteOutcomeUnknownError``.
+        token, because the server did not apply the first one. A rejected
+        token on a confirming read is retried from that read and does not
+        send the delete again. If the write was sent and it is unknown
+        whether the server applied it, the method raises
+        ``WriteOutcomeUnknownError``.
 
         Args:
             workout_id: Custom workout identifier.
@@ -770,6 +785,10 @@ class Client:
         with self._lock:
             self._prepare()
             self._with_reauth(lambda: self._delete_custom_workout(path))
+            try:
+                self._with_reauth(lambda: self._confirm_custom_delete(workout_id))
+            except MyWhooshError as exc:
+                raise WriteOutcomeUnknownError("delete_custom_workout outcome is unknown") from exc
 
     def get_free_workout_slots(self) -> int:
         """Return the number of free custom workout slots.
@@ -1409,6 +1428,18 @@ class Client:
             base_url=COACHING_BASE_URL,
             parser=_parse_custom_delete,
         )
+
+    def _confirm_custom_delete(self, workout_id: str) -> None:
+        if not self._custom_workout_listed(workout_id):
+            return
+        for seconds in _DELETE_CONFIRM_WAITS:
+            _sleep(seconds)
+            if not self._custom_workout_listed(workout_id):
+                return
+        raise ResponseError("custom workout delete was not confirmed")
+
+    def _custom_workout_listed(self, workout_id: str) -> bool:
+        return find_custom_record(self._read_custom_records(), workout_id) is not None
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()

@@ -125,7 +125,7 @@ A missing or empty description is `None`. A missing `tss` or intensity factor is
 
 `create_custom_workout` creates one custom workout. `update_custom_workout` changes the title, description or steps. `delete_custom_workout` deletes one workout by id. Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means 9000 percent. The library computes `IF` and `TSS`. A workout with only free-ride steps has `IF` 0 and `TSS` 0.
 
-`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. If the workout is not in the current list, `update_custom_workout` raises `WorkoutNotFoundError` and does not send the write. `delete_custom_workout` does not read the list. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `ResponseError`.
+`create_custom_workout` and `update_custom_workout` return the workout in the form that was sent. They do not wait for the list. If the workout is not in the current list, `update_custom_workout` raises `WorkoutNotFoundError` and does not send the write. `delete_custom_workout` does not read the list before the write. A missing workout is not an error. If the workout is used in a plan, the server can answer HTTP 200 with `"error": true` and leave the workout in place. The method then raises `ResponseError` and does not read the list. After an accepted delete the method reads the list. If the workout is gone, the call succeeds. If it is still present, the method waits 0.5, 1, 2 and 4 seconds and reads the list after each wait. If the workout is still present, or a confirming read fails, the method raises `WriteOutcomeUnknownError`. The library does not send the delete again.
 
 `None` leaves a field unchanged. `description=""` clears the description. New steps replace the old steps as a whole. Settings of the old steps that the library does not expose are reset.
 
@@ -202,6 +202,6 @@ client.update_custom_workout(workout.id, title="VO2max 5x4 hard")
 client.delete_custom_workout(workout.id)
 ```
 
-The server does not always delete at once. Of two deletes in a row, only the first can take effect even when both are accepted. Before the next delete, read the list and confirm that the previous workout is gone.
+The server can accept a delete and leave the workout in the list for a short time. `delete_custom_workout` waits until that workout is gone, so the next delete is sent after the previous one is visible in the list. If the workout is still present after the waits, call `delete_custom_workout` again with the same id.
 
 If the write was sent and it is unknown whether the server applied it, the method raises `WriteOutcomeUnknownError`. After `create_custom_workout`, call `list_custom_workouts`. A blind retry of `create_custom_workout` creates a second workout. `update_custom_workout` and `delete_custom_workout` can be called again with the same arguments.

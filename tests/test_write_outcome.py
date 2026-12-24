@@ -125,6 +125,7 @@ class _Account:
         self.favorite_reads = 0
         self.profile_reads = 0
         self.wrote = False
+        self.custom_deleted = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -174,8 +175,14 @@ class _Account:
             return self._write(httpx.Response(200, json={"status": True, "data": {}}))
         if path == CUSTOM_PATH:
             self.reads += 1
+            if self.custom_deleted and self.confirm_unauthorized:
+                return httpx.Response(401)
+            if self.custom_deleted and self.confirm_error is not None:
+                raise self.confirm_error
             if self.read_error is not None:
                 raise self.read_error
+            if self.custom_deleted:
+                return httpx.Response(200, json={"status": True, "data": []})
             item = dict(_custom_record())
             item["WorkoutId"] = item.pop("Id")
             return httpx.Response(200, json={"status": True, "data": [item]})
@@ -184,9 +191,12 @@ class _Account:
                 httpx.Response(201, json={"status": True, "message": "ok", "display": False})
             )
         if path == custom_delete_path(WORKOUT_ID):
-            return self._write(
+            response = self._write(
                 httpx.Response(200, json={"status": True, "message": "ok", "display": False})
             )
+            if response.status_code == 200 and self.write_body is None:
+                self.custom_deleted = True
+            return response
         if path == CALENDAR_CREATE_PATH:
             return self._write(httpx.Response(200, json=_calendar_ok()))
         if path.startswith("/v1/task/") and request.method == "DELETE":
