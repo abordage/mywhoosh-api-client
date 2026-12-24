@@ -5,6 +5,43 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.20.0 (2026-12-24)
+
+### Bug Fixes
+
+- Read a saved Activity back ([#81](https://github.com/abordage/mywhoosh-api-client/pull/81),
+  [`2ae947d`](https://github.com/abordage/mywhoosh-api-client/commit/2ae947ddd4b92e6e22e7a69577598b55b5c49223))
+
+### Documentation
+
+- Shorten method descriptions and add a workout example
+  ([#88](https://github.com/abordage/mywhoosh-api-client/pull/88),
+  [`0cc3c76`](https://github.com/abordage/mywhoosh-api-client/commit/0cc3c76673a793e964fafd1d0e7c6421a8e7affc))
+
+### Features
+
+- Accept an object or an id ([#83](https://github.com/abordage/mywhoosh-api-client/pull/83),
+  [`a352b2f`](https://github.com/abordage/mywhoosh-api-client/commit/a352b2fae0af5a1f66038d171b45b935db1b5e7b))
+
+- Add an optional cache ([#87](https://github.com/abordage/mywhoosh-api-client/pull/87),
+  [`7d208ce`](https://github.com/abordage/mywhoosh-api-client/commit/7d208cea44e09cac79ccd913e430697a363ba0a8))
+
+- Add duration and load to ZwoWorkout
+  ([#85](https://github.com/abordage/mywhoosh-api-client/pull/85),
+  [`751cc2a`](https://github.com/abordage/mywhoosh-api-client/commit/751cc2a74b4192b6472dc8e17637b77ea4239bd3))
+
+- Add MemorySessionStore and readable model text
+  ([#84](https://github.com/abordage/mywhoosh-api-client/pull/84),
+  [`eba8cd7`](https://github.com/abordage/mywhoosh-api-client/commit/eba8cd753c12ed1486830694efd44b9d055de431))
+
+- Link a summary to its activity ([#86](https://github.com/abordage/mywhoosh-api-client/pull/86),
+  [`adbe2c9`](https://github.com/abordage/mywhoosh-api-client/commit/adbe2c974eec22a835d6756fb59a570235a42030))
+
+- Separate refused requests from unreadable responses
+  ([#82](https://github.com/abordage/mywhoosh-api-client/pull/82),
+  [`e00ec8c`](https://github.com/abordage/mywhoosh-api-client/commit/e00ec8c543af61c6142f2de243486fb938d3222f))
+
+
 ## v0.19.0 (2026-12-24)
 
 ### Features
