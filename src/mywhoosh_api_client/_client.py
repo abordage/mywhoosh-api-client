@@ -1005,7 +1005,8 @@ class Client:
         string is not ``Activity.id``. An ``Activity`` must have
         ``activity_file_id``. The session does not need ``whoosh_id``. This is
         a separate request for each activity. ``intensity_factor`` and ``tss``
-        are the values reported by the server.
+        are the values reported by the server. The returned summary includes
+        ``activity_file_id``.
 
         Args:
             activity: Activity or ``activity_file_id`` of the summary.
@@ -1525,7 +1526,7 @@ class Client:
             base_url=SERVICE_BASE_URL,
             retry=RetryPolicy.READ,
         )
-        return parse_activity_summary(response.content)
+        return parse_activity_summary(response.content, file_id)
 
     def _read_fit(self, file_id: str) -> bytes:
         _session, whoosh_id = self._session_with_whoosh_id()

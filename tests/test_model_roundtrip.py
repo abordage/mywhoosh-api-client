@@ -99,6 +99,7 @@ EXAMPLES: dict[str, BaseModel] = {
         total_count=3,
     ),
     "ActivitySummary": ActivitySummary(
+        activity_file_id="file-1",
         normalized_power_watts=190.0,
         work_kj=650.0,
         tss=55.0,
@@ -233,6 +234,7 @@ def test_hidden_model_fields_stay_out_of_str() -> None:
     assert "file-1" not in str(activity)
     assert str(summary) == "ActivitySummary()"
     assert "190.0" not in str(summary)
+    assert "file-1" not in str(summary)
     assert str(login_result) == "LoginResult()"
     assert "whoosh-1" not in str(login_result)
 

@@ -73,7 +73,7 @@ def parse_download_url(content: bytes) -> str:
     return data
 
 
-def parse_activity_summary(content: bytes) -> ActivitySummary:
+def parse_activity_summary(content: bytes, activity_file_id: str) -> ActivitySummary:
     """Return the activity summary from an activity-info response."""
     payload = checked_envelope(json_object(content, "activity summary"), "activity summary")
     data = payload.get("data")
@@ -81,7 +81,7 @@ def parse_activity_summary(content: bytes) -> ActivitySummary:
         raise ResponseError("activity summary response is incomplete: data:dict_type")
     if not any(server in data for server, _public, _percent in _SUMMARY_FIELDS):
         raise ResponseError("activity summary response is incomplete: data")
-    values: dict[str, float | None] = {}
+    values: dict[str, float | str | None] = {"activity_file_id": activity_file_id}
     for server, public, percent in _SUMMARY_FIELDS:
         values[public] = _summary_metric(data, server, public, percent=percent)
     return ActivitySummary.model_validate(values)
