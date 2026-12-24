@@ -22,6 +22,8 @@ class Cache(Protocol):
 
     ``max_age`` is ``None`` when the entry does not expire. A missing or
     expired entry is ``None``. The client treats a damaged entry as a miss.
+    A storage failure is reported as ``OSError``. Other exceptions leave the
+    client method.
     """
 
     def load(self, key: str, *, max_age: timedelta | None) -> bytes | None:
@@ -51,7 +53,7 @@ class FileCache:
                 return None
         if max_age is not None:
             age = time.time() - path.stat().st_mtime
-            if age > max_age.total_seconds():
+            if age < 0 or age > max_age.total_seconds():
                 return None
         return path.read_bytes()
 

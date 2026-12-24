@@ -20,6 +20,8 @@ from mywhoosh_api_client import (
 from mywhoosh_api_client._achievements import CHALLENGES_PATH, PROGRESS_PATH
 from mywhoosh_api_client._activities import DOWNLOAD_PATH, SUMMARY_PATH
 from mywhoosh_api_client._cache import (
+    ACHIEVEMENTS_CACHE_KEY,
+    ROUTES_CACHE_KEY,
     WORKOUTS_CACHE_KEY,
     cache_filename,
     fit_cache_key,
@@ -522,3 +524,83 @@ def test_clear_skips_a_directory_in_the_cache_folder(tmp_path: Path) -> None:
     cache.clear()
     assert nested.is_dir()
     assert cache.load("fit:one", max_age=None) is None
+
+
+def test_file_cache_treats_a_future_mtime_as_a_miss(tmp_path: Path) -> None:
+    folder = tmp_path / "cache"
+    cache = FileCache(folder)
+    cache.save("routes", b"[]")
+    entry = folder / cache_filename("routes")
+    future = entry.stat().st_mtime + 3600
+    os.utime(entry, (future, future))
+    assert cache.load("routes", max_age=timedelta(days=1)) is None
+
+
+_REJECTED = b'{"code": 401}'
+
+
+def test_cached_token_rejection_is_a_miss_for_every_record() -> None:
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if request.url.path == SUMMARY_PATH:
+            return httpx.Response(200, json=_summary_body())
+        if request.url.path == DOWNLOAD_PATH:
+            return httpx.Response(200, json={"error": False, "code": 200, "data": FILE_URL})
+        if str(request.url) == FILE_URL:
+            return httpx.Response(200, content=FIT)
+        if request.url.path == ROUTES_PATH:
+            return httpx.Response(200, json=_routes_body())
+        if request.url.path == LIBRARY_PATH:
+            return httpx.Response(200, json={"MyWhooshWorkoutsZipURL": ZIP_URL})
+        if str(request.url) == ZIP_URL:
+            return httpx.Response(200, content=_zip_bytes())
+        if request.url.path == CHALLENGES_PATH:
+            return httpx.Response(
+                200,
+                json={
+                    "TotalAchievements": {
+                        "General": [
+                            {
+                                "id": "ach-1",
+                                "name": "First",
+                                "categoryId": "General",
+                                "amount": 10,
+                            }
+                        ]
+                    }
+                },
+            )
+        if request.url.path == PROGRESS_PATH:
+            return httpx.Response(
+                200,
+                json={
+                    "achievementProgressArr": [
+                        {
+                            "achievementId": "ach-1",
+                            "achievementProgress": 4,
+                            "isComplete": False,
+                        }
+                    ]
+                },
+            )
+        raise AssertionError(f"unexpected {request.method} {request.url.path}")
+
+    cache = MemoryCache()
+    cache.entries[summary_cache_key(FILE_ID)] = _REJECTED
+    cache.entries[fit_cache_key(FILE_ID)] = _REJECTED
+    cache.entries[ROUTES_CACHE_KEY] = _REJECTED
+    cache.entries[WORKOUTS_CACHE_KEY] = _REJECTED
+    cache.entries[ACHIEVEMENTS_CACHE_KEY] = _REJECTED
+    client, http_client = _client(handler, cache=cache)
+    summary = client.get_activity_summary(FILE_ID)
+    assert summary.tss == 78.4
+    assert client.download_fit(FILE_ID) == FIT
+    assert client.list_routes()[0].id == "17"
+    assert client.list_workouts()[0].id == "42"
+    achievements = client.list_achievements()
+    assert achievements[0].id == "ach-1"
+    assert calls["count"] == 8
+    client.close()
+    http_client.close()

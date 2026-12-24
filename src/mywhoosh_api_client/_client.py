@@ -1513,7 +1513,7 @@ class Client:
         if cached is not None:
             try:
                 parse_achievement_catalog(cached)
-            except (RequestRefusedError, ResponseError):
+            except (RequestRefusedError, ResponseError, TokenRejectedError):
                 cached = None
             else:
                 return cached
@@ -1623,13 +1623,10 @@ class Client:
         return response.content
 
     def _cached_summary(self, file_id: str) -> ActivitySummary | None:
-        content = self._cache_load(summary_cache_key(file_id), max_age=None)
-        if content is None:
-            return None
-        try:
+        def parse(content: bytes) -> ActivitySummary:
             return parse_activity_summary(content, file_id)
-        except (RequestRefusedError, ResponseError):
-            return None
+
+        return self._cached_parsed(summary_cache_key(file_id), parse, max_age=None)
 
     def _cached_parsed(
         self,
@@ -1643,7 +1640,7 @@ class Client:
             return None
         try:
             return parser(content)
-        except (RequestRefusedError, ResponseError):
+        except (RequestRefusedError, ResponseError, TokenRejectedError):
             return None
 
     def _cache_load(self, key: str, *, max_age: timedelta | None) -> bytes | None:

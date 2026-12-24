@@ -9,7 +9,7 @@ from pathlib import Path
 from mywhoosh_api_client import Client, FileCache, FileSessionStore
 
 store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
-cache = FileCache(Path.home() / ".config" / "my-app" / "mywhoosh-cache")
+cache = FileCache(Path.home() / ".cache" / "my-app" / "mywhoosh-cache")
 with Client(
     session_store=store,
     cache=cache,
@@ -39,9 +39,9 @@ A cache hit sends no request. Login and a session are not required. `list_achiev
 
 A damaged entry is a miss: the client requests the server again and replaces the entry. A refused or unreadable server response is not stored.
 
-The cache is an optimization. If the folder cannot be read or written, the method returns the server response and the library writes a `WARNING` on logger `mywhoosh_api_client`. The log does not include the path, the key or the stored values.
+The cache is an optimization. If the folder cannot be read or written, the method returns the server response and the library writes a `WARNING` on logger `mywhoosh_api_client`. The log does not include the path, the key or the stored values. A custom cache reports a storage failure as `OSError`. Other exceptions leave the client method.
 
-`logout()` and `close()` do not clear the cache. The folder holds ride data. Treat it like the session file.
+`logout()` and `close()` do not clear the cache. The folder holds ride data. Treat it like the session file. The cache size is not limited. FIT files and summaries stay until `clear()`.
 
 ## File cache
 
@@ -56,21 +56,27 @@ On POSIX each file is written with mode `0600`, and the folder is created with m
 A custom cache implements `load` and `save`:
 
 ```python
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 
 class AppCache:
     def __init__(self) -> None:
-        self._entries: dict[str, bytes] = {}
+        self._entries: dict[str, tuple[datetime, bytes]] = {}
 
     def load(self, key: str, *, max_age: timedelta | None) -> bytes | None:
-        return self._entries.get(key)
+        stored = self._entries.get(key)
+        if stored is None:
+            return None
+        saved_at, content = stored
+        if max_age is not None and datetime.now(UTC) - saved_at > max_age:
+            return None
+        return content
 
     def save(self, key: str, content: bytes) -> None:
-        self._entries[key] = content
+        self._entries[key] = (datetime.now(UTC), content)
 ```
 
-`max_age` is `None` for FIT files and summaries. For catalogs it is `catalog_max_age`. A custom cache that ignores `max_age` keeps catalog entries until the application replaces them.
+`max_age` is `None` for FIT files and summaries. For catalogs it is `catalog_max_age`. The library tests run this example.
 
 ## Summaries for new rides
 
