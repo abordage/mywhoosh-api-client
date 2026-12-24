@@ -17,7 +17,7 @@ from mywhoosh_api_client._custom_write import (
     require_custom_steps,
     require_custom_title,
 )
-from mywhoosh_api_client._zwo import MAX_ZWO_STEPS
+from mywhoosh_api_client._zwo import MAX_ZWO_DURATION, MAX_ZWO_STEPS
 
 TITLE = "Secret zwo title"
 DESCRIPTION = "Secret zwo description"
@@ -355,7 +355,7 @@ def test_parse_zwo_rejects_non_text_input() -> None:
 
 
 def test_format_zwo_rejects_invalid_workouts() -> None:
-    with pytest.raises(ValueError, match="cannot be written"):
+    with pytest.raises(ValueError, match="step_type is not accepted"):
         format_zwo(
             ZwoWorkout(
                 title=TITLE,
@@ -367,13 +367,27 @@ def test_format_zwo_rejects_invalid_workouts() -> None:
                 ),
             )
         )
-    with pytest.raises(ValueError, match="cannot be written"):
+    with pytest.raises(ValueError, match="at least one step"):
         format_zwo(ZwoWorkout(title=TITLE, steps=()))
-    with pytest.raises(ValueError, match=r"XML 1\.0"):
+    with pytest.raises(ValueError, match="title contains a character"):
         format_zwo(
             ZwoWorkout(
                 title="bad\x00title",
                 steps=(WorkoutStep.steady(timedelta(seconds=5), power=0.5),),
+            )
+        )
+    with pytest.raises(ValueError, match="step 2 message 1 offset"):
+        format_zwo(
+            ZwoWorkout(
+                title=TITLE,
+                steps=(
+                    WorkoutStep.steady(timedelta(seconds=5), power=0.5),
+                    WorkoutStep.steady(
+                        timedelta(seconds=5),
+                        power=0.5,
+                        messages=(WorkoutMessage(text=MESSAGE, offset=timedelta(seconds=9)),),
+                    ),
+                ),
             )
         )
     too_many = ZwoWorkout(
@@ -439,3 +453,57 @@ def test_parse_zwo_rejects_more_invalid_values() -> None:
         )
     )
     assert parsed.description is None
+    spaced = parse_zwo(
+        _file(
+            '    <SteadyState Duration="10" Power="0.5"/>\n',
+            description=" \n\t ",
+        )
+    )
+    assert spaced.description is None
+
+
+def test_parse_and_format_reject_workouts_longer_than_one_day() -> None:
+    with pytest.raises(ValueError, match="24 hours"):
+        parse_zwo(_file('    <Ramp Duration="10000000000000" PowerLow="0.5" PowerHigh="0.9"/>\n'))
+    with pytest.raises(ValueError, match="24 hours"):
+        parse_zwo(
+            _file(
+                f'    <SteadyState Duration="{MAX_ZWO_DURATION}" Power="0.5"/>\n'
+                '    <SteadyState Duration="1" Power="0.5"/>\n'
+            )
+        )
+    with pytest.raises(ValueError, match="24 hours"):
+        format_zwo(
+            ZwoWorkout(
+                title=TITLE,
+                steps=(
+                    WorkoutStep.warm_up(
+                        timedelta(seconds=MAX_ZWO_DURATION + 1),
+                        power_start=0.5,
+                        power_end=0.9,
+                    ),
+                ),
+            )
+        )
+
+
+def test_format_zwo_keeps_message_newlines_and_normalizes_cr() -> None:
+    workout = ZwoWorkout(
+        title="line\r\nbreak",
+        description="keep\rtext",
+        steps=(
+            WorkoutStep.steady(
+                timedelta(seconds=10),
+                power=0.123456789012345,
+                messages=(WorkoutMessage(text="a\nb\tc", offset=timedelta(seconds=1)),),
+            ),
+        ),
+    )
+    written = format_zwo(workout)
+    parsed = parse_zwo(written)
+    assert parsed.title == "line\nbreak"
+    assert parsed.description == "keep\ntext"
+    assert parsed.steps[0].messages[0].text == "a\nb\tc"
+    assert parsed.steps[0].power_start == 0.1235
+    assert b"&#10;" in written
+    assert b"&#09;" in written
