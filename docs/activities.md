@@ -68,16 +68,17 @@ from mywhoosh_api_client import Client, ResponseError
 def download_new_fits(client: Client, folder: Path, since: datetime | None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for activity in client.iter_activities(since=since):
-        path = folder / activity.id
+        path = folder / f"{activity.id}.fit"
         if path.exists():
             continue
         if not activity.activity_file_id:
             continue
         try:
             payload = client.download_fit(activity)
-        except ResponseError:
+        except ResponseError as error:
+            print(activity.id, error)
             continue
-        temporary = path.with_name(f".{activity.id}.part")
+        temporary = path.with_name(f".{activity.id}.fit.part")
         temporary.write_bytes(payload)
         temporary.replace(path)
 ```
@@ -89,7 +90,7 @@ folder = Path("fits")
 download_new_fits(client, folder, datetime.now(UTC) - timedelta(days=30))
 ```
 
-The call above looks at the last 30 days. The first run with `since=None` takes every activity. An activity without `activity_file_id` is skipped: the file may appear later, and the next run checks again. `ResponseError` for one file does not stop the others. Other errors are not caught. The bytes are written to a temporary file beside the destination and then renamed, so an interrupted run does not leave a truncated FIT that the next run would treat as downloaded.
+The call above looks at the last 30 days. An activity without `activity_file_id` is skipped: the file may appear later, and the next run checks again. If one file raises `ResponseError`, the recipe prints `activity.id` and the error, then continues. The next run tries that file again. Other errors are not caught. The bytes are written to a temporary file beside the destination and then renamed, so an interrupted run does not leave a truncated FIT that the next run would treat as downloaded.
 
 A program with a database can store `Activity.id` and pass `since` with a margin. An activity uploaded late and older than `since` is not returned.
 
