@@ -744,8 +744,7 @@ class Client:
         The method does not read the list first. A missing workout is not an
         error: the server accepts that delete. If the workout is used in a
         plan, the server can refuse the delete with HTTP 200 and
-        ``error`` true. That refusal raises ``ResponseError``. The error
-        text does not include plan names.
+        ``error`` true. That refusal raises ``ResponseError``.
 
         The write is not repeated after a timeout, a dropped connection,
         HTTP 429 or a 5xx response. When the client was created with

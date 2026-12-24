@@ -324,6 +324,28 @@ def test_delete_error_false_succeeds() -> None:
     http_client.close()
 
 
+def test_delete_error_true_with_status_false_is_response_error() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"error": True, "status": False, "data": [PLAN_NAME]})
+    )
+    with pytest.raises(ResponseError, match="delete was refused") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert PLAN_NAME not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
+def test_delete_error_true_with_code_500_is_response_error() -> None:
+    client, http_client, _store = _client(
+        _delete_handler({"error": True, "code": 500, "data": [PLAN_NAME]})
+    )
+    with pytest.raises(ResponseError, match="delete was refused") as caught:
+        client.delete_custom_workout(WORKOUT_ID)
+    assert PLAN_NAME not in str(caught.value)
+    client.close()
+    http_client.close()
+
+
 def test_delete_error_true_with_body_401_relogs() -> None:
     calls = {"login": 0, "delete": 0}
 
