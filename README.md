@@ -67,6 +67,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 | `list_routes` | Returns the free-ride route catalog, including climbs and sprints | No |
 | `list_achievements` | Returns achievements with the account progress | No |
 | `list_workouts` | Returns the ready-made workout catalog | No |
+| `get_free_workout_slots` | Returns the number of free custom workout slots | No |
 | `list_custom_workouts` | Returns custom workouts | No |
 | `create_custom_workout` | Creates one custom workout | Yes |
 | `update_custom_workout` | Changes one custom workout | Yes |
