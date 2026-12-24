@@ -96,7 +96,8 @@ def format_zwo(workout: Workout | CustomWorkout | ZwoWorkout) -> bytes:
     Repeats are written as separate steps. A ramp is named from the power
     direction: the first rising step is ``Warmup``, the last falling step is
     ``Cooldown``, and any other ramp is ``Ramp``. CRLF and CR in the title,
-    description and messages are written as LF.
+    description and messages are written as LF. Message offsets are rounded
+    to a whole second.
 
     Args:
         workout: Catalog, custom or parsed ZWO workout.
@@ -487,7 +488,7 @@ def _normalized_steps(steps: Sequence[WorkoutStep]) -> tuple[WorkoutStep, ...]:
         messages = tuple(
             WorkoutMessage(
                 text=_normalize_newlines(message.text),
-                offset=message.offset,
+                offset=timedelta(seconds=round(message.offset.total_seconds())),
             )
             for message in step.messages
         )

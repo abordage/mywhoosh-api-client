@@ -53,9 +53,29 @@ Element and attribute names ignore case. `sportType` and `durationType` ignore c
 
 Duration is rounded to a whole second. Power is rounded to 4 decimal places. Cadence `0` or a missing cadence is `None`. A missing description, an empty description, or a description made only of spaces and line breaks is `None`. A description that contains text is kept as sent. `textevent` uses `timeoffset` in seconds from the start of the element. In `IntervalsT` the offset is from the start of the whole block and is moved to the matching repeated step.
 
-`format_zwo` writes `SteadyState` and `FreeRide`. It does not fold repeated steps into `IntervalsT`. The first step with rising power is `Warmup`, the last step with falling power is `Cooldown`, and any other ramp is `Ramp`. Equal power is `SteadyState`. `PowerLow` is always the start.
+`format_zwo` writes `SteadyState` and `FreeRide`. It does not fold repeated steps into `IntervalsT`. The first step with rising power is `Warmup`, the last step with falling power is `Cooldown`, and any other ramp is `Ramp`. Equal power is `SteadyState`. `PowerLow` is always the start. A message offset is rounded to a whole second.
 
-`parse_zwo(format_zwo(workout))` keeps the title, description, step count, durations, powers to 4 decimal places, cadence and messages. A ramp type can change when it did not match the power direction. An empty description and `None` are the same. `\r\n` and `\r` in the title, description and messages are written as `\n`.
+`parse_zwo(format_zwo(workout))` keeps the title, description, step count, durations, powers to 4 decimal places, cadence and messages. A ramp type can change when it did not match the power direction. An empty description and `None` are the same. `\r\n` and `\r` in the title, description and messages are written as `\n`. A message offset is rounded to a whole second.
+
+Some catalog workouts have messages outside the step. `format_zwo` rejects those messages. Drop only them, then write the workout:
+
+```python
+from datetime import timedelta
+
+steps = tuple(
+    step.model_copy(
+        update={
+            "messages": tuple(
+                message
+                for message in step.messages
+                if timedelta(0) <= message.offset <= step.duration
+            )
+        }
+    )
+    for step in workout.steps
+)
+data = format_zwo(workout.model_copy(update={"steps": steps}))
+```
 
 ## Errors
 

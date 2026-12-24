@@ -507,3 +507,33 @@ def test_format_zwo_keeps_message_newlines_and_normalizes_cr() -> None:
     assert parsed.steps[0].power_start == 0.1235
     assert b"&#10;" in written
     assert b"&#09;" in written
+
+
+def test_format_zwo_rounds_fractional_message_offset() -> None:
+    workout = ZwoWorkout(
+        title=TITLE,
+        steps=(
+            WorkoutStep.steady(
+                timedelta(seconds=10),
+                power=0.5,
+                messages=(WorkoutMessage(text=MESSAGE, offset=timedelta(seconds=2.4)),),
+            ),
+        ),
+    )
+    parsed = parse_zwo(format_zwo(workout))
+    assert parsed.steps[0].messages[0].offset == timedelta(seconds=2)
+
+
+def test_format_zwo_keeps_rounded_offset_at_step_end() -> None:
+    workout = ZwoWorkout(
+        title=TITLE,
+        steps=(
+            WorkoutStep.steady(
+                timedelta(seconds=10),
+                power=0.5,
+                messages=(WorkoutMessage(text=MESSAGE, offset=timedelta(seconds=9.6)),),
+            ),
+        ),
+    )
+    parsed = parse_zwo(format_zwo(workout))
+    assert parsed.steps[0].messages[0].offset == timedelta(seconds=10)
