@@ -83,17 +83,23 @@ def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
 
 
 class LoginResult(_Model):
-    """Successful login. Tokens stay in the session store."""
+    """Successful login. Tokens stay in the session store.
 
-    whoosh_id: str | None = None
+    ``whoosh_id`` is omitted from ``repr``.
+    """
+
+    whoosh_id: str | None = Field(default=None, repr=False)
+
+    def __repr__(self) -> str:
+        return "LoginResult()"
 
 
 class _LoginResponse(_Model):
-    """Parsed login body. Token fields are omitted from the representation."""
+    """Parsed login body. Token fields and ``whoosh_id`` are omitted from the representation."""
 
     access_token: str = Field(alias="AccessToken", repr=False)
     refresh_token: str | None = Field(default=None, alias="RefreshToken", repr=False)
-    whoosh_id: str | None = Field(default=None, alias="WhooshId")
+    whoosh_id: str | None = Field(default=None, alias="WhooshId", repr=False)
 
 
 class Activity(_Model):

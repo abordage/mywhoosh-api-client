@@ -19,6 +19,8 @@ print(activity.model_dump_json())
 A dumped model can be read again with `model_validate` or `model_validate_json`. The result equals the original model.
 
 ```python
+from mywhoosh_api_client import Activity
+
 saved = activity.model_dump_json()
 restored = Activity.model_validate_json(saved)
 ```
@@ -27,8 +29,10 @@ restored = Activity.model_validate_json(saved)
 
 ## Change a copy
 
-Models are frozen. `model_copy(update={...})` returns a new model and leaves the original unchanged.
+Models are frozen. `model_copy(update={...})` returns a new model and leaves the original unchanged. `model_copy` does not validate the new values.
+
+To change a copy with validation, dump the model, update the dump and validate it again:
 
 ```python
-renamed = activity.model_copy(update={"title": "Evening ride"})
+renamed = Activity.model_validate({**activity.model_dump(), "title": "Evening ride"})
 ```
