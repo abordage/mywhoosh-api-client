@@ -88,6 +88,7 @@ A complete login recipe is in [Sessions and devices](https://github.com/abordage
 - [Routes](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/routes.md)
 - [Achievements](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/achievements.md)
 - [Errors and retries](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/errors.md)
+- [Cache](https://github.com/abordage/mywhoosh-api-client/blob/main/docs/cache.md)
 
 ## Credits
 

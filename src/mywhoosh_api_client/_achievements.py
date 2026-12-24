@@ -38,6 +38,11 @@ class _ProgressItem:
     completed: bool
 
 
+def parse_achievement_catalog(content: bytes) -> None:
+    """Parse the achievement catalog. The catalog bytes are not returned."""
+    _parse_catalog(content)
+
+
 def parse_achievements(catalog: bytes, progress: bytes) -> tuple[Achievement, ...]:
     """Return achievements in catalog order, with progress attached by id."""
     items = _parse_catalog(catalog)
