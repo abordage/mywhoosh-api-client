@@ -16,6 +16,7 @@ CUSTOM_SCHEDULED_DATE = ""
 CUSTOM_ASSOCIATION_ID = 0
 _KIND = "custom workout"
 _DROP_FIELDS = ("WorkoutId", "UserId", "_id", "createdAt", "updatedAt")
+_MISSING = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,9 +92,6 @@ def _public_workout(record: WorkoutRecord) -> CustomWorkout:
         intensity_factor=record.intensity_factor,
         steps=record.steps,
     )
-
-
-_MISSING = object()
 
 
 def _take_field(item: dict[str, object], name: str) -> object:
