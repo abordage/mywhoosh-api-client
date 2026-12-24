@@ -497,6 +497,7 @@ class Client:
         """Return free-ride routes from the catalog.
 
         Results keep the server order. A world without routes adds nothing.
+        Each route includes its climbs and sprints when the catalog lists them.
         The library does not cache the catalog. The download is about 160 KB.
         Keep the result if you need it more than once.
 

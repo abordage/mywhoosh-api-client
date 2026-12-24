@@ -29,6 +29,14 @@ class RouteType(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RouteSegmentType(StrEnum):
+    """Route segment type: climb, sprint, or unknown."""
+
+    CLIMB = "climb"
+    SPRINT = "sprint"
+    UNKNOWN = "unknown"
+
+
 _ACTIVITY_SPORT_TYPES = {"cycling": SportType.CYCLING}
 
 
@@ -180,6 +188,22 @@ class CalendarEntryState(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RouteSegment(BaseModel):
+    """One climb or sprint on a route. Distance is kilometres. Elevation is gain in metres.
+
+    ``id``, ``name`` and ``type`` are shown in ``repr``.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    type: RouteSegmentType
+    distance_km: float = Field(repr=False)
+    elevation_m: float = Field(repr=False)
+    description: str | None = Field(default=None, repr=False)
+
+
 class Route(BaseModel):
     """One free-ride route. Distance is kilometres. Elevation is gain in metres.
 
@@ -197,6 +221,7 @@ class Route(BaseModel):
     type: RouteType = Field(repr=False)
     description: str | None = Field(default=None, repr=False)
     available_for_free_ride: bool = Field(repr=False)
+    segments: tuple[RouteSegment, ...] = Field(default=(), repr=False)
 
 
 class FavoriteWorkout(BaseModel):
