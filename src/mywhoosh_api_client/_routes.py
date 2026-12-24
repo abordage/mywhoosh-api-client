@@ -68,9 +68,8 @@ def _parse_gates(value: object, prefix: str) -> dict[str, RouteSegment]:
     gates: dict[str, RouteSegment] = {}
     for index, item in enumerate(value):
         segment = _parse_segment(item, f"{prefix}.{index}")
-        if segment.id in gates:
-            raise ResponseError("routes response has a duplicate segment id")
-        gates[segment.id] = segment
+        if segment.id not in gates:
+            gates[segment.id] = segment
     return gates
 
 

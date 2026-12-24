@@ -520,15 +520,24 @@ def test_invalid_segment_field_raises_without_value(payload: object, field: str)
     http_client.close()
 
 
-def test_duplicate_segment_id_in_one_world_raises() -> None:
+def test_duplicate_segment_id_in_one_world_keeps_the_first() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json=[_world([_route()], SegmentGates=[_segment(), _segment()])],
+            json=[
+                _world(
+                    [_route(SegmentStructIdsArray=[SEGMENT_ID])],
+                    SegmentGates=[
+                        _segment(),
+                        _segment(GateName="Later climb", Elevation=10),
+                    ],
+                )
+            ],
         )
 
     client, http_client, _store = _client(handler)
-    with pytest.raises(ResponseError, match="duplicate segment"):
-        client.list_routes()
+    segment = client.list_routes()[0].segments[0]
+    assert segment.name == SEGMENT_NAME
+    assert segment.elevation_m == 120.0
     client.close()
     http_client.close()

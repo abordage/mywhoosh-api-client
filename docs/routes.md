@@ -32,7 +32,7 @@ for route in routes:
 
 ## Segments
 
-Each route lists climbs and sprints from the same catalog response. Segment order is the order sent by the server. The library does not check whether that order follows the route. A segment id is unique inside one world. The same id can appear in two worlds. A route reference to a missing segment is skipped.
+Each route lists climbs and sprints from the same catalog response. Segment order is the order sent by the server. That order may not match the order of segments on the route. The same id can appear in two worlds. A route reference to a missing segment is skipped.
 
 | Field | Meaning |
 | --- | --- |
@@ -43,7 +43,7 @@ Each route lists climbs and sprints from the same catalog response. Segment orde
 | `RouteSegment.elevation_m` | elevation gain, m |
 | `RouteSegment.description` | text |
 
-A sprint can have `elevation_m` of `0`. An empty description is `None`. An unknown segment type is `unknown`. Missing segment lists mean the route has no segments.
+A sprint can have `elevation_m` of `0`. An empty description is `None`. An unknown segment type is `unknown`. A route without segments has an empty `segments` tuple.
 
 `id`, `name` and `type` are shown in `repr`.
 
@@ -59,6 +59,8 @@ climbs.sort(key=lambda item: item[1].elevation_m)
 for route, segment in climbs:
     print(route.world, route.name, segment.name, segment.elevation_m)
 ```
+
+## Route names
 
 `Activity.route_name` can match `Route.name`. Route names are not unique, so collect every route with that name.
 
