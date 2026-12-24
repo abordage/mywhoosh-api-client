@@ -5,6 +5,14 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.18.0 (2026-12-24)
+
+### Features
+
+- Read and write ZWO workout files ([#77](https://github.com/abordage/mywhoosh-api-client/pull/77),
+  [`d434ac5`](https://github.com/abordage/mywhoosh-api-client/commit/d434ac5a72a70ca6b2e516f09ba6b0d316d5a82a))
+
+
 ## v0.17.0 (2026-12-24)
 
 ### Bug Fixes
