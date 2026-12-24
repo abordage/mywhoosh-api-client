@@ -5,6 +5,17 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.16.0 (2026-12-24)
+
+### Features
+
+- Add achievements ([#70](https://github.com/abordage/mywhoosh-api-client/pull/70),
+  [`b9bdec0`](https://github.com/abordage/mywhoosh-api-client/commit/b9bdec01ce6609bc6e2dfa0590b39a2715560bcb))
+
+- Add climbs and sprints to routes ([#69](https://github.com/abordage/mywhoosh-api-client/pull/69),
+  [`ead7a7b`](https://github.com/abordage/mywhoosh-api-client/commit/ead7a7b291284479b5a109149716e1fceadfee93))
+
+
 ## v0.15.0 (2026-12-24)
 
 ### Documentation
