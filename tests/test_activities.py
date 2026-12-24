@@ -442,7 +442,7 @@ def test_non_finite_distance_becomes_none_without_values(
 
 @pytest.mark.parametrize(
     "duration",
-    [3600, "PT1H", "95", "1:75:00", "01:75:00", "not-a-duration"],
+    [3600, "95", "1:75:00", "01:75:00", "not-a-duration"],
 )
 def test_invalid_duration_becomes_none_without_values(
     duration: object, caplog: pytest.LogCaptureFixture
@@ -457,7 +457,6 @@ def test_invalid_duration_becomes_none_without_values(
     assert activity.distance_km == 12.5
     assert "duration" in caplog.text
     assert "3600" not in caplog.text
-    assert "PT1H" not in caplog.text
     assert "95" not in caplog.text
     assert "1:75:00" not in caplog.text
     assert "01:75:00" not in caplog.text

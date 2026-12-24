@@ -6,11 +6,21 @@ from datetime import date, timedelta
 from enum import StrEnum
 from typing import ClassVar, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 
 from mywhoosh_api_client._payload import finite_number
 
 _DURATION = re.compile(r"^(\d{2,}):([0-5]\d):([0-5]\d)(?:\.(\d+))?$")
+_ISO_DURATION = TypeAdapter(timedelta)
+_ZERO = timedelta(0)
 
 
 class SportType(StrEnum):
@@ -85,6 +95,8 @@ class Activity(BaseModel):
 
     Only ``id`` is shown in ``repr``. Duration is the value reported by the
     server and may differ from the duration shown in the official app.
+    Construction also accepts a ``timedelta`` and the ISO 8601 string written
+    by ``model_dump_json``. A negative duration is rejected.
     ``average_power_watts`` is watts. ``average_heart_rate_bpm`` is beats per
     minute; zero is ``None``. ``elevation_m`` is elevation gain in metres, not
     altitude above sea level.
@@ -135,19 +147,32 @@ class Activity(BaseModel):
     def _duration(cls, value: object) -> timedelta | None:
         if value is None:
             return None
+        if isinstance(value, timedelta):
+            return _checked_duration(value)
         if not isinstance(value, str):
             raise ValueError("invalid duration")
         matched = _DURATION.fullmatch(value)
-        if matched is None:
-            raise ValueError("invalid duration")
-        hours, minutes, seconds, fraction = matched.groups()
-        try:
-            total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
-            if fraction is None:
-                return timedelta(seconds=total)
-            return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
-        except OverflowError:
-            raise ValueError("invalid duration") from None
+        if matched is not None:
+            hours, minutes, seconds, fraction = matched.groups()
+            try:
+                total = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
+                if fraction is None:
+                    return timedelta(seconds=total)
+                return timedelta(seconds=total + int(fraction) / (10 ** len(fraction)))
+            except OverflowError:
+                raise ValueError("invalid duration") from None
+        if value[:1] in {"P", "-"}:
+            try:
+                return _checked_duration(_ISO_DURATION.validate_python(value))
+            except (ValidationError, ValueError, OverflowError):
+                raise ValueError("invalid duration") from None
+        raise ValueError("invalid duration")
+
+
+def _checked_duration(value: timedelta) -> timedelta:
+    if value < _ZERO:
+        raise ValueError("invalid duration")
+    return value
 
 
 def _activity_metric(value: object, *, zero_as_none: bool) -> float | None:
