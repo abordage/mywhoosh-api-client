@@ -15,4 +15,5 @@
 - [ ] No password, token, email address or raw account response in code, tests, fixtures, logs or this description.
 - [ ] No details about the account, its owner or test runs.
 - [ ] README and docstrings describe the new behaviour.
+- [ ] Automated tests cover new behaviour or the bug fix. Coverage stays at 90% or more.
 - [ ] CHANGELOG.md is not edited by hand.

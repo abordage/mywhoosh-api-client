@@ -23,6 +23,8 @@ because the GitHub queue for macOS arm64 runners is long.
   `fix/token-mode`, `ci/release`.
 - Fill the pull request description from the template. Do not delete a section
   whose value is `None`.
+- Add automated tests for new behaviour and for a bug fix. Keep coverage at
+  90% or more.
 - `main` is merged by squash only. The squash commit title is the pull request
   title plus `(#N)`, and the squash commit body is empty. The description stays
   in the pull request. The title decides the release. CI checks the title.
