@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/mywhoosh-api-client)](https://pypi.org/project/mywhoosh-api-client/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/github/license/abordage/mywhoosh-api-client)](https://github.com/abordage/mywhoosh-api-client/blob/main/LICENSE)
+[![OpenSSF Best Practices](https://img.shields.io/cii/summary/18797?label=OpenSSF)](https://www.bestpractices.dev/projects/18797)
 
 Python client for a MyWhoosh account: activities, FIT files, profile, calendar, favorite workouts, the workout catalog, custom workouts and ZWO files.
 
