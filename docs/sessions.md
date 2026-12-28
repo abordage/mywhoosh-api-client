@@ -56,7 +56,7 @@ A new device id is saved before the login request. After the device is approved,
 
 An account allows at most 5 devices. Without a persistent `SessionStore` each run is a new device and a new confirmation email. The default store is `MemorySessionStore` and keeps the device id only in memory.
 
-The session holds the device id, the access token and `whoosh_id`.
+The session holds the device id, the access token, the refresh token and `whoosh_id`.
 
 `download_fit`, `get_profile` and `update_profile` need `whoosh_id`. A custom `SessionStore` must save that field. If it is missing, log in again with a store that keeps `whoosh_id`. A missing token or `whoosh_id` raises `AuthenticationError`.
 
@@ -90,7 +90,7 @@ class AppSessionStore:
         self._session = None
 ```
 
-Keep `device_id`, `access_token` and `whoosh_id`. A store that drops `whoosh_id` cannot download a FIT file or read the profile.
+Keep `device_id`, `access_token`, `refresh_token` and `whoosh_id`. A store that drops `whoosh_id` cannot download a FIT file or read the profile. A store that drops `refresh_token` cannot refresh the session.
 
 ## Token and re-login
 
@@ -111,6 +111,31 @@ After a remembered error, correct the password or approve the device, then call 
 With the official app open, a login is refused.
 
 Details are in [errors](errors.md).
+
+## Refresh without the password
+
+Both tokens expire. The access token is accepted for about 15 days and the refresh token for about 60 days. The server sets both periods and can change them.
+
+`refresh_session()` sends the stored refresh token and saves the new access token and refresh token. The device id and `whoosh_id` stay. It does not need `username` and `password`.
+
+```python
+from pathlib import Path
+
+from mywhoosh_api_client import AuthenticationError, Client, FileSessionStore
+
+store = FileSessionStore(Path.home() / ".config" / "my-app" / "mywhoosh-session")
+with Client(session_store=store, device_name="my-app") as client:
+    try:
+        client.refresh_session()
+    except AuthenticationError:
+        raise SystemExit("Log in again with the email and password.") from None
+```
+
+The client never refreshes on its own: a rejected access token still leads to the automatic login or to `AuthenticationError`. Call `refresh_session()` on a schedule, before the access token expires.
+
+A failed refresh leaves the stored session unchanged, so the current access token keeps working until it expires. After `TransportError` call the method again. After `AuthenticationError` log in again.
+
+A session saved before the library kept the refresh token has none. `refresh_session()` then raises `AuthenticationError` without a request until the next login.
 
 ## Logout
 

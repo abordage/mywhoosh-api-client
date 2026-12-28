@@ -4,9 +4,10 @@ import re
 from collections.abc import Sequence
 from datetime import date, timedelta
 from enum import StrEnum
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -69,6 +70,13 @@ class _Model(BaseModel):
         return self.__repr__()
 
 
+def _none_if_empty(value: str | None) -> str | None:
+    return None if value == "" else value
+
+
+_OptionalText = Annotated[str | None, AfterValidator(_none_if_empty)]
+
+
 def _map_sport_type(value: object, mapping: dict[str, SportType]) -> object:
     if value is None or isinstance(value, SportType):
         return value
@@ -95,8 +103,15 @@ class _LoginResponse(_Model):
     """Parsed login body. Token fields and ``whoosh_id`` are omitted from the representation."""
 
     access_token: str = Field(alias="AccessToken", repr=False)
-    refresh_token: str | None = Field(default=None, alias="RefreshToken", repr=False)
-    whoosh_id: str | None = Field(default=None, alias="WhooshId", repr=False)
+    refresh_token: _OptionalText = Field(default=None, alias="RefreshToken", repr=False)
+    whoosh_id: _OptionalText = Field(default=None, alias="WhooshId", repr=False)
+
+
+class _RefreshResponse(_Model):
+    """Parsed token refresh body. Token fields are omitted from the representation."""
+
+    access_token: str = Field(alias="AccessToken", min_length=1, repr=False)
+    refresh_token: _OptionalText = Field(default=None, alias="RefreshToken", repr=False)
 
 
 class Activity(_Model):

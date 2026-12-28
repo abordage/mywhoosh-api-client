@@ -17,27 +17,29 @@ _FORMAT_VERSION = 1
 
 @dataclass(frozen=True, slots=True)
 class Session:
-    """Device id and optional access token and Whoosh id.
+    """Device id and optional access token, Whoosh id and refresh token.
 
     All fields are omitted from ``repr``. ``download_fit``, ``get_profile`` and
     ``update_profile`` need ``whoosh_id``. A custom store must save that field,
-    or a later read cannot start.
+    or a later read cannot start. ``refresh_session`` needs ``refresh_token``.
     """
 
     device_id: str
     access_token: str | None = None
     whoosh_id: str | None = None
+    refresh_token: str | None = None
 
     def __repr__(self) -> str:
         return "Session()"
 
 
 class SessionStore(Protocol):
-    """Load and save the device id, access token and Whoosh id for one account.
+    """Load and save the session of one account.
 
     ``download_fit``, ``get_profile`` and ``update_profile`` need ``whoosh_id``.
     A store that drops that field forces a new login and still cannot read the
-    profile until the store keeps ``whoosh_id``.
+    profile until the store keeps ``whoosh_id``. A store that drops
+    ``refresh_token`` works, but ``refresh_session`` cannot be used.
     """
 
     def load(self) -> Session | None:
@@ -110,6 +112,7 @@ class FileSessionStore:
             "device_id": session.device_id,
             "access_token": session.access_token,
             "whoosh_id": session.whoosh_id,
+            "refresh_token": session.refresh_token,
         }
         encoded = json.dumps(payload, separators=(",", ":")) + "\n"
         try:
@@ -134,6 +137,9 @@ def _validate_session(session: Session) -> None:
     whoosh_id = session.whoosh_id
     if whoosh_id is not None and not _single_line(whoosh_id):
         raise SessionStoreError("whoosh id must be a single non-empty line")
+    refresh_token = session.refresh_token
+    if refresh_token is not None and not _single_line(refresh_token):
+        raise SessionStoreError("refresh token must be a single non-empty line")
 
 
 def _single_line(value: str) -> bool:
@@ -156,12 +162,20 @@ def _session_from_json(raw: str) -> Session:
     device_id = payload.get("device_id")
     access_token = payload.get("access_token")
     whoosh_id = payload.get("whoosh_id")
+    refresh_token = payload.get("refresh_token")
     if not isinstance(device_id, str):
         raise SessionStoreError("session file is missing a device id")
     if access_token is not None and not isinstance(access_token, str):
         raise SessionStoreError("session file token is not a string")
     if whoosh_id is not None and not isinstance(whoosh_id, str):
         raise SessionStoreError("session file whoosh id is not a string")
-    session = Session(device_id=device_id, access_token=access_token, whoosh_id=whoosh_id)
+    if refresh_token is not None and not isinstance(refresh_token, str):
+        raise SessionStoreError("session file refresh token is not a string")
+    session = Session(
+        device_id=device_id,
+        access_token=access_token,
+        whoosh_id=whoosh_id,
+        refresh_token=refresh_token,
+    )
     _validate_session(session)
     return session

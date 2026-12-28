@@ -147,6 +147,10 @@ def test_load_rejects_non_utf8(tmp_path: Path) -> None:
         Session(device_id=DEVICE_ID, whoosh_id=LEADING),
         Session(device_id=DEVICE_ID, whoosh_id=TRAILING),
         Session(device_id=DEVICE_ID, whoosh_id=TWO_LINES),
+        Session(device_id=DEVICE_ID, refresh_token=""),
+        Session(device_id=DEVICE_ID, refresh_token=LEADING),
+        Session(device_id=DEVICE_ID, refresh_token=TRAILING),
+        Session(device_id=DEVICE_ID, refresh_token=TWO_LINES),
     ],
 )
 def test_save_rejects_a_session_that_is_not_one_line(tmp_path: Path, session: Session) -> None:
@@ -205,7 +209,7 @@ def test_repr_does_not_include_session_values(tmp_path: Path) -> None:
 WHOOSH_ID = "whoosh-secret"
 
 
-def test_old_file_without_whoosh_id_loads(tmp_path: Path) -> None:
+def test_old_file_without_optional_fields_loads(tmp_path: Path) -> None:
     path = tmp_path / "session"
     path.write_text(
         '{"version":1,"device_id":"00000000-0000-0000-0000-0000000000aa","access_token":"stored-value"}\n',
@@ -218,6 +222,7 @@ def test_old_file_without_whoosh_id_loads(tmp_path: Path) -> None:
     assert loaded.device_id == DEVICE_ID
     assert loaded.access_token == ACCESS
     assert loaded.whoosh_id is None
+    assert loaded.refresh_token is None
 
 
 def test_whoosh_id_round_trip_stays_out_of_repr(tmp_path: Path) -> None:
@@ -245,3 +250,24 @@ def test_load_rejects_a_non_string_whoosh_id(tmp_path: Path) -> None:
         FileSessionStore(path).load()
     assert WHOOSH_ID not in str(caught.value)
     assert ACCESS not in str(caught.value)
+
+
+def test_refresh_token_round_trip_stays_out_of_repr(tmp_path: Path) -> None:
+    store = FileSessionStore(tmp_path / "session")
+    session = Session(device_id=DEVICE_ID, access_token=ACCESS, refresh_token=SECOND)
+    store.save(session)
+    assert store.load() == session
+    assert SECOND not in repr(store) + repr(session)
+
+
+def test_load_rejects_a_non_string_refresh_token(tmp_path: Path) -> None:
+    path = tmp_path / "session"
+    path.write_text(
+        '{"version":1,"device_id":"00000000-0000-0000-0000-0000000000aa","refresh_token":1}\n',
+        encoding="utf-8",
+    )
+    if os.name != "nt":
+        path.chmod(0o600)
+    with pytest.raises(SessionStoreError, match="refresh token is not a string") as caught:
+        FileSessionStore(path).load()
+    assert DEVICE_ID not in str(caught.value)

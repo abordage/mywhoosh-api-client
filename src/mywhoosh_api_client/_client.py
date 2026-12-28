@@ -7,7 +7,7 @@ import math
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Self, TypeVar
 from urllib.parse import quote
@@ -96,7 +96,13 @@ from mywhoosh_api_client._favorites import (
 )
 from mywhoosh_api_client._file import download_file, download_fit_file
 from mywhoosh_api_client._fit import check_fit
-from mywhoosh_api_client._login import LOGIN_ACTION, LOGIN_PATH, parse_login
+from mywhoosh_api_client._login import (
+    LOGIN_ACTION,
+    LOGIN_PATH,
+    REFRESH_PATH,
+    parse_login,
+    parse_refresh,
+)
 from mywhoosh_api_client._models import (
     Achievement,
     Activity,
@@ -152,6 +158,10 @@ _SUMMARY_METRICS = (
 _MISSING_WHOOSH_ID = (
     "whoosh_id is missing from the session; log in again with a SessionStore that saves whoosh_id"
 )
+_REFRESH_UNAVAILABLE = (
+    "refresh token is missing from the session; log in again with a SessionStore "
+    "that saves refresh_token"
+)
 _DELETE_CONFIRM_WAITS = (0.5, 1.0, 2.0, 4.0)
 _T = TypeVar("_T")
 
@@ -178,7 +188,7 @@ class Client:
             ``close()`` shuts down. An injected client stays open.
         timeout: Timeout for each request. ``None`` uses 30 seconds, with
             10 seconds to connect.
-        session_store: Store for the device id, token and ``whoosh_id``.
+        session_store: Store for the device id, tokens and ``whoosh_id``.
             ``None`` keeps the session in memory.
         platform: Platform name sent at login. Defaults to ``Android``.
         device_name: Device name shown in the confirmation email and the
@@ -264,14 +274,14 @@ class Client:
                 self._http.close()
 
     def login(self, username: str, password: str) -> LoginResult:
-        """Log in and store the access token. The password is not written to logs.
+        """Log in and store the tokens. The password is not written to logs.
 
         Args:
             username: Account email.
             password: Account password. The caller passes it.
 
         Returns:
-            Login result with ``whoosh_id``. The token stays in the session store.
+            Login result with ``whoosh_id``. The tokens stay in the session store.
 
         Raises:
             DeviceTrustError: The device must be approved by email.
@@ -293,8 +303,50 @@ class Client:
                 self._credentials = (username, password)
             return result
 
+    def refresh_session(self) -> None:
+        """Replace the stored tokens with new ones without the password.
+
+        The client never calls this on its own. A failed refresh leaves the
+        stored session unchanged and does not start an automatic login.
+
+        Raises:
+            AuthenticationError: The session has no refresh token, or the
+                server rejected it. Log in again.
+            RateLimitError: HTTP 429 after all attempts, or a retry wait over
+                60 seconds.
+            APIError: The server returned another unsuccessful HTTP status.
+            TransportError: The request timed out, the connection dropped, or
+                the client is closed.
+            ResponseError: The response could not be parsed.
+            SessionStoreError: The session could not be read or written.
+        """
+        with self._lock:
+            self._require_ready()
+            session = self._session_store.load()
+            if session is None or not session.refresh_token:
+                raise AuthenticationError(_REFRESH_UNAVAILABLE)
+            try:
+                response = self._request(
+                    "GET",
+                    REFRESH_PATH,
+                    token=session.refresh_token,
+                    retry=RetryPolicy.RATE_LIMIT_ONLY,
+                )
+            except APIError as exc:
+                if exc.status_code == 401:
+                    raise AuthenticationError("refresh token was rejected") from exc
+                raise
+            tokens = parse_refresh(response.content)
+            self._session_store.save(
+                replace(
+                    session,
+                    access_token=tokens.access_token,
+                    refresh_token=tokens.refresh_token or session.refresh_token,
+                )
+            )
+
     def logout(self) -> None:
-        """Clear the local session token and Whoosh id. The device id stays.
+        """Clear the local tokens and Whoosh id. The device id stays.
 
         This does not revoke access on the server. To revoke access, remove
         the device in the MyWhoosh app.
@@ -306,9 +358,7 @@ class Client:
         with self._lock:
             self._require_ready()
             session = self._session_store.load()
-            if session is not None and (
-                session.access_token is not None or session.whoosh_id is not None
-            ):
+            if session is not None and session != Session(device_id=session.device_id):
                 self._session_store.save(Session(device_id=session.device_id))
             self._credentials = None
 
@@ -1234,15 +1284,16 @@ class Client:
             if exc.status_code == 401:
                 raise AuthenticationError("login failed") from exc
             raise
-        access_token, whoosh_id = parse_login(response.content)
+        parsed = parse_login(response.content)
         self._session_store.save(
             Session(
                 device_id=device_id,
-                access_token=access_token,
-                whoosh_id=whoosh_id,
+                access_token=parsed.access_token,
+                whoosh_id=parsed.whoosh_id,
+                refresh_token=parsed.refresh_token,
             )
         )
-        return LoginResult(whoosh_id=whoosh_id)
+        return LoginResult(whoosh_id=parsed.whoosh_id)
 
     def _read_calendar(self, start_epoch: int, end_epoch: int) -> tuple[CalendarEntry, ...]:
         response = self._authorized_request(
@@ -1783,19 +1834,24 @@ class Client:
         *,
         json: object | None = None,
         authorize: bool = True,
+        token: str | None = None,
         base_url: str = DEFAULT_BASE_URL,
         retry: RetryPolicy,
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
         accept_error: Callable[[int, bytes], bool] | None = None,
     ) -> Response:
-        """Send one request and return its status and body."""
+        """Send one request and return its status and body.
+
+        ``token`` replaces the stored access token in the header.
+        """
         with self._lock:
             if self._closed:
                 raise TransportError("client is closed")
             request_headers: dict[str, str] = {}
             if authorize:
-                token = self._access_token()
+                if token is None:
+                    token = self._access_token()
                 if token is not None:
                     request_headers["Authorization"] = f"Bearer {token}"
             response = send(
