@@ -4,7 +4,7 @@
 
 | Exception | When it is raised | What the caller should do |
 | --- | --- | --- |
-| `AuthenticationError` | Login failed, a rejected token, a failed automatic login, or the session has no token or `whoosh_id` | Correct the password or approve the device, then call `login()` or create a new `Client` with the official app closed |
+| `AuthenticationError` | Login failed, a rejected token, a rejected refresh token, a failed automatic login, or the session has no token, refresh token or `whoosh_id` | Correct the password or approve the device, then call `login()` or create a new `Client` with the official app closed |
 | `DeviceTrustError` | The device must be approved by email | Approve the device from the email, then log in again with the same store |
 | `SessionBusyError` | The account already has an open session | Close the official app, wait, then log in again |
 | `SessionStoreError` | The session file could not be read or written | Fix the path or the file mode, then retry |
@@ -40,7 +40,7 @@ If the write was sent and the result is unknown, the method raises `WriteOutcome
 
 | Operation | Retries |
 | --- | --- |
-| `login` | HTTP 429 only, up to 3 attempts |
+| `login`, `refresh_session` | HTTP 429 only, up to 3 attempts |
 | `list_activities`, `iter_activities`, `get_activity_summary`, `list_calendar`, `list_favorite_workouts`, `list_workouts`, `list_custom_workouts`, `list_routes`, `list_achievements`, `get_profile`, `get_free_workout_slots`, profile reads inside `update_profile` | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | `download_fit` address request, FIT file download and catalog ZIP download | HTTP 429, HTTP 503, timeout and connection errors, up to 3 attempts |
 | `update_profile`, `schedule_workout`, `delete_calendar_entry`, `add_favorite_workout`, `remove_favorite_workout`, `create_custom_workout`, `update_custom_workout`, `delete_custom_workout` | A write is not repeated after a timeout, a dropped connection, HTTP 429 or a 5xx response. When the client was created with `username` and `password`, it is sent once more after a rejected token, because the server did not apply the first one. Favorite writes and `update_custom_workout` start that retry from the read. A rejected token on the confirming list read of `delete_custom_workout` retries that read and does not send the delete again |

@@ -1,4 +1,4 @@
-"""Parse a login response. Tokens stay out of errors."""
+"""Parse login and token refresh responses. Tokens stay out of errors."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ from mywhoosh_api_client._errors import (
     ResponseError,
     SessionBusyError,
 )
-from mywhoosh_api_client._models import _LoginResponse
+from mywhoosh_api_client._models import _LoginResponse, _RefreshResponse
 from mywhoosh_api_client._payload import incomplete_message, json_object
 
 LOGIN_PATH = "/http-service/api/login"
 LOGIN_ACTION = 1001
+REFRESH_PATH = "/http-service/api/tokens/generate"
 _SESSION_BUSY = "already logged in"
 _SESSION_BUSY_LOGIN_TYPE = 4
 _DEVICE_TRUST = "device trust"
@@ -25,8 +26,8 @@ DEVICE_TRUST_MESSAGE = (
 )
 
 
-def parse_login(content: bytes) -> tuple[str, str | None]:
-    """Return the access token and optional Whoosh id from a login body."""
+def parse_login(content: bytes) -> _LoginResponse:
+    """Return the tokens and optional Whoosh id from a login body."""
     payload = json_object(content, "login")
     if payload.get("Success") is False:
         if _session_busy(payload):
@@ -38,14 +39,22 @@ def parse_login(content: bytes) -> tuple[str, str | None]:
         raise DeviceTrustError(DEVICE_TRUST_MESSAGE)
     incomplete = "login response is incomplete"
     try:
-        parsed = _LoginResponse.model_validate(payload)
+        return _LoginResponse.model_validate(payload)
     except ValidationError as exc:
         incomplete = incomplete_message("login", exc)
-    else:
-        whoosh_id = parsed.whoosh_id
-        if whoosh_id == "":
-            whoosh_id = None
-        return parsed.access_token, whoosh_id
+    raise ResponseError(incomplete)
+
+
+def parse_refresh(content: bytes) -> _RefreshResponse:
+    """Return the new tokens from a token refresh body."""
+    payload = json_object(content, "token refresh")
+    if payload.get("Success") is False:
+        raise AuthenticationError("token refresh failed")
+    incomplete = "token refresh response is incomplete"
+    try:
+        return _RefreshResponse.model_validate(payload)
+    except ValidationError as exc:
+        incomplete = incomplete_message("token refresh", exc)
     raise ResponseError(incomplete)
 
 

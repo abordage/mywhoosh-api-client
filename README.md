@@ -69,8 +69,9 @@ client.schedule_workout(created, datetime(2026, 12, 24, tzinfo=UTC))
 
 | Method | Does | Changes account data |
 | --- | --- | --- |
-| `login` | Logs in and stores the token | Registers this device on the first login |
-| `logout` | Clears the stored token and `whoosh_id` in the local session only | No |
+| `login` | Logs in and stores the tokens | Registers this device on the first login |
+| `refresh_session` | Replaces the stored tokens without the password | No |
+| `logout` | Clears the stored tokens and `whoosh_id` in the local session only | No |
 | `has_access_token` | Reports whether a token is stored | No |
 
 ### Activities
