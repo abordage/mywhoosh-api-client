@@ -5,6 +5,25 @@ The format follows the release notes generated from Conventional Commits.
 
 <!-- version list -->
 
+## v0.21.0 (2026-12-28)
+
+### Documentation
+
+- Require tests for new behaviour and bug fixes
+  ([#90](https://github.com/abordage/mywhoosh-api-client/pull/90),
+  [`7e8f85b`](https://github.com/abordage/mywhoosh-api-client/commit/7e8f85b72b791652d9c45eea6d3da33638c9397d))
+
+- Show the OpenSSF Best Practices passing badge
+  ([#91](https://github.com/abordage/mywhoosh-api-client/pull/91),
+  [`2c142c2`](https://github.com/abordage/mywhoosh-api-client/commit/2c142c2e022321858deb29f68eda0970be8477dd))
+
+### Features
+
+- Refresh a session without the password
+  ([#92](https://github.com/abordage/mywhoosh-api-client/pull/92),
+  [`afddcc0`](https://github.com/abordage/mywhoosh-api-client/commit/afddcc0d094f8dd8149e06569b31d3684a86e622))
+
+
 ## v0.20.0 (2026-12-24)
 
 ### Bug Fixes
