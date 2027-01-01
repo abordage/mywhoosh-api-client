@@ -48,7 +48,7 @@ The second example places one workout on the calendar: the first favorite. Each 
 ```python
 from datetime import UTC, datetime
 
-start = datetime(2026, 12, 24, tzinfo=UTC)
+start = datetime(2027, 12, 24, tzinfo=UTC)
 favorites = {item.id for item in client.list_favorite_workouts()}
 for workout in client.list_workouts():
     if workout.id not in favorites:
@@ -134,7 +134,7 @@ Power values are fractions of FTP: `0.9` means 90 percent of FTP, and `90` means
 | `FREE_RIDE` | both powers `None` |
 | `UNKNOWN` | not accepted |
 
-`duration` is whole seconds greater than zero. A message offset is whole seconds from zero to the step duration.
+`duration` is whole seconds greater than zero. `cadence_rpm` is `None` or an integer greater than zero. A message offset is whole seconds from zero to the step duration.
 
 Write retries and an unknown outcome are described in [Errors and retries](errors.md).
 

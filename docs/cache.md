@@ -35,7 +35,7 @@ The activity list, profile, calendar, favorites, custom workouts, free slots and
 
 The cache stores the original server bytes, not models. A later library version can read new fields from the same bytes. A summary is stored only when all five metrics are present. Right after a ride the server may not have finished every metric.
 
-A cache hit sends no request. Login and a session are not required. `list_achievements` still requests progress on every call. Argument checks still run first.
+A cache hit sends no request. Login and a session are not required, except for `list_achievements`: it requests progress on every call. Argument checks still run first.
 
 A damaged entry is a miss: the client requests the server again and replaces the entry. A refused or unreadable server response is not stored.
 

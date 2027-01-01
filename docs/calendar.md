@@ -11,7 +11,7 @@ Results are sorted by `starts_at`, then by `id`.
 ```python
 from datetime import UTC, datetime, timedelta
 
-start = datetime(2026, 12, 1, tzinfo=UTC)
+start = datetime(2027, 12, 1, tzinfo=UTC)
 end = start + timedelta(days=7)
 for entry in client.list_calendar(start, end):
     print(entry.starts_at, entry.title, entry.state)
@@ -53,7 +53,7 @@ The first example places one catalog workout on a day. The title selects the wor
 ```python
 from datetime import UTC, datetime
 
-start = datetime(2026, 12, 24, tzinfo=UTC)
+start = datetime(2027, 12, 24, tzinfo=UTC)
 for workout in client.list_workouts():
     if workout.title != "Endurance":
         continue
@@ -68,7 +68,7 @@ from datetime import UTC, datetime, timedelta
 
 from mywhoosh_api_client import CalendarEntryType
 
-start = datetime(2026, 12, 1, tzinfo=UTC)
+start = datetime(2027, 12, 1, tzinfo=UTC)
 end = start + timedelta(days=7)
 for entry in client.list_calendar(start, end):
     if entry.type is not CalendarEntryType.WORKOUT:
@@ -84,8 +84,8 @@ from datetime import UTC, datetime
 
 from mywhoosh_api_client import WriteOutcomeUnknownError
 
-start = datetime(2026, 12, 24, tzinfo=UTC)
-end = datetime(2026, 12, 25, tzinfo=UTC)
+start = datetime(2027, 12, 24, tzinfo=UTC)
+end = datetime(2027, 12, 25, tzinfo=UTC)
 workout = next(item for item in client.list_workouts() if item.title == "Endurance")
 try:
     client.schedule_workout(workout, start)

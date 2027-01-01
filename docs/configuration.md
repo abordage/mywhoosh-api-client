@@ -15,6 +15,6 @@
 | `cache` | `Cache` or `None` | `None` | Optional cache for FIT files, activity summaries and catalogs. `None` disables the cache. |
 | `catalog_max_age` | `timedelta` | one day | How long catalog entries stay valid. Used only when `cache` is set. |
 
-`platform` and `device_name` must be non-empty and must not have surrounding spaces. An invalid `user_agent_prefix` raises `ValueError`. `username` and `password` must both be unset, or both be non-empty strings.
+`platform` and `device_name` must be non-empty and must not have surrounding spaces. An invalid `user_agent_prefix` or a negative `catalog_max_age` raises `ValueError`. `username` and `password` must both be unset, or both be non-empty strings.
 
 Redirects are not followed, even when an injected `http_client` would follow them.

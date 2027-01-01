@@ -46,7 +46,7 @@ They do not appear in `model_dump()`. `tss` and `intensity_factor` raise `ValueE
 
 ## Supported elements
 
-Element and attribute names ignore case. `sportType` and `durationType` ignore case and surrounding spaces. An empty value is treated as missing.
+Element and attribute names ignore case. `sportType` and `durationType` ignore case and surrounding spaces. An empty `description`, `sportType` or `durationType` is treated as missing. An empty number is rejected.
 
 | In the file | Result |
 | --- | --- |
@@ -86,7 +86,7 @@ data = format_zwo(workout.model_copy(update={"steps": steps}))
 
 `parse_zwo` and `format_zwo` raise `ValueError`. The message names the element number inside `<workout>` when the error belongs to one element. Title, description and message texts are not included.
 
-Reading rejects a document type declaration, a namespace, broken XML, `MaxEffort`, `RestDay`, `SolidState`, any other unknown element inside `<workout>`, `SteadyState` with different `PowerLow` and `PowerHigh` and no `Power`, `IntervalsT` without `OnPower` or `OffPower`, a `textevent` directly inside `<workout>`, a missing `timeoffset`, an offset outside the element, a `Repeat` that is not an integer greater than zero, more than 1000 steps after repeats are expanded, and a workout longer than 24 hours.
+Reading rejects a document type declaration, a namespace, broken XML, a root other than `workout_file`, a missing, empty or repeated `name`, a missing, empty or repeated `workout`, a repeated `description`, `sportType` or `durationType`, a `sportType` other than `bike` or `ride`, a `durationType` other than `time`, `MaxEffort`, `RestDay`, `SolidState`, any other unknown element inside `<workout>`, `SteadyState` with different `PowerLow` and `PowerHigh` and no `Power`, `IntervalsT` without `OnPower` or `OffPower` or with a power range such as `PowerOnLow`, a `textevent` directly inside `<workout>`, a missing `timeoffset`, an offset outside the element, a `Repeat` that is not an integer greater than zero, more than 1000 steps after repeats are expanded, and a workout longer than 24 hours.
 
 Writing rejects `UNKNOWN`, an empty step list, a duration that is not whole seconds greater than zero, a message outside the step, a character that XML 1.0 does not allow, more than 1000 steps, and a workout longer than 24 hours.
 
