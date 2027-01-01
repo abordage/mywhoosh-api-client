@@ -58,7 +58,7 @@ An account allows at most 5 devices. Without a persistent `SessionStore` each ru
 
 The session holds the device id, the access token, the refresh token and `whoosh_id`.
 
-`download_fit`, `get_profile` and `update_profile` need `whoosh_id`. A custom `SessionStore` must save that field. If it is missing, log in again with a store that keeps `whoosh_id`. A missing token or `whoosh_id` raises `AuthenticationError`.
+`download_fit`, `get_profile`, `update_profile`, `list_achievements`, `list_favorite_workouts`, `add_favorite_workout` and `remove_favorite_workout` need `whoosh_id`. A custom `SessionStore` must save that field. If it is missing, log in again with a store that keeps `whoosh_id`. A missing token or `whoosh_id` raises `AuthenticationError`.
 
 On POSIX the session file is written with mode `0600`, and a file that is readable by group or others is refused. On Windows those mode bits are not available: the file is protected by the permissions of the user profile.
 
@@ -90,7 +90,7 @@ class AppSessionStore:
         self._session = None
 ```
 
-Keep `device_id`, `access_token`, `refresh_token` and `whoosh_id`. A store that drops `whoosh_id` cannot download a FIT file or read the profile. A store that drops `refresh_token` cannot refresh the session.
+Keep `device_id`, `access_token`, `refresh_token` and `whoosh_id`. A store that drops `whoosh_id` cannot use the methods that need it. A store that drops `refresh_token` cannot refresh the session.
 
 ## Token and re-login
 

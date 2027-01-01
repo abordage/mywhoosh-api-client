@@ -23,8 +23,11 @@ print(profile.ftp_watts, profile.best_power.minutes_20, profile.totals.ride_time
 | `totals.elevation_m` | m | stays 0 |
 | `totals.calories_kcal` | kcal | stays 0 |
 | `level`, `xp`, `coins`, `gems` | count | stays 0 |
+| `first_name`, `last_name` | text | |
+| `birth_date` | `date` | |
+| `gender` | `Gender` | |
 
-`best_power` has nine durations: 5 seconds, 30 seconds, 1, 3, 5, 12, 20, 30 and 60 minutes. `power_passport` has 6 seconds, 30 seconds, 3 minutes and 12 minutes.
+`best_power` has `seconds_5`, `seconds_30`, `minutes_1`, `minutes_3`, `minutes_5`, `minutes_12`, `minutes_20`, `minutes_30` and `minutes_60`. `power_passport` has `seconds_6`, `seconds_30`, `minutes_3` and `minutes_12`.
 
 `gender` is `male`, `female` or `unknown`. An empty name is `None`. A missing or incomplete birth date is `None`. An impossible date raises `ResponseError`. Personal fields are omitted from `repr`.
 
@@ -34,7 +37,7 @@ A missing value is `None`. An invalid value raises `ResponseError` that names th
 
 ## Update
 
-`update_profile` writes FTP, weight or height and returns the profile read back from the server. `None` leaves a field unchanged. Other profile fields stay unchanged.
+`update_profile` writes FTP, weight or height and returns the profile read back from the server. `None` leaves a field unchanged. At least one field is required and each value must be greater than zero, otherwise `ValueError` is raised. Other profile fields stay unchanged.
 
 ```python
 profile = client.update_profile(ftp_watts=250, weight_kg=72.5, height_cm=178)

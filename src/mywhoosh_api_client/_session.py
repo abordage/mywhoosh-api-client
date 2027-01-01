@@ -19,9 +19,9 @@ _FORMAT_VERSION = 1
 class Session:
     """Device id and optional access token, Whoosh id and refresh token.
 
-    All fields are omitted from ``repr``. ``download_fit``, ``get_profile`` and
-    ``update_profile`` need ``whoosh_id``. A custom store must save that field,
-    or a later read cannot start. ``refresh_session`` needs ``refresh_token``.
+    All fields are omitted from ``repr``. ``download_fit`` and the profile,
+    achievement and favorite workout methods need ``whoosh_id``. A custom store
+    must save that field, or a later call cannot start. ``refresh_session`` needs ``refresh_token``.
     """
 
     device_id: str
@@ -36,9 +36,9 @@ class Session:
 class SessionStore(Protocol):
     """Load and save the session of one account.
 
-    ``download_fit``, ``get_profile`` and ``update_profile`` need ``whoosh_id``.
-    A store that drops that field forces a new login and still cannot read the
-    profile until the store keeps ``whoosh_id``. A store that drops
+    ``download_fit`` and the profile, achievement and favorite workout methods
+    need ``whoosh_id``. A store that drops that field forces a new login, and
+    these methods still fail until the store keeps ``whoosh_id``. A store that drops
     ``refresh_token`` works, but ``refresh_session`` cannot be used.
     """
 

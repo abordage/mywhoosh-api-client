@@ -60,7 +60,7 @@ created = client.create_custom_workout(
     title="Endurance",
     steps=[WorkoutStep.steady(timedelta(minutes=45), power=0.7)],
 )
-client.schedule_workout(created, datetime(2026, 12, 24, tzinfo=UTC))
+client.schedule_workout(created, datetime(2027, 12, 24, tzinfo=UTC))
 ```
 
 ## Methods
